@@ -3,7 +3,7 @@
 name = "aisign-my-id"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
-workers_dev = true
+workers_dev = false
 # Worker routes on the zone's existing proxied records (as before the move): DNS and mail records stay untouched.
 routes = [
   { pattern = "aisign.my.id/*", zone_name = "aisign.my.id" },
