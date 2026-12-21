@@ -16,7 +16,7 @@ on:
         default: "16"
       privacy:
         description: "private, unlisted or public"
-        default: "private"
+        default: "public"
   push:
     branches: [claude/film-anak]
     paths:
@@ -47,7 +47,7 @@ jobs:
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
       FILMS: ${{ inputs.films || '3' }}
       SCENES: ${{ inputs.scenes || '16' }}
-      PRIVACY: ${{ inputs.privacy || 'private' }}
+      PRIVACY: ${{ inputs.privacy || 'public' }}
       YT_DAILY_UPLOADS: "6"
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +77,7 @@ jobs:
         with:
           name: film
           path: |
-            ${{ runner.temp }}/film/report.json
-            ${{ runner.temp }}/film/*-thumb.jpg
+            ${{ runner.temp }}/film-*/report.json
+            ${{ runner.temp }}/film-*/*-thumb.jpg
           if-no-files-found: ignore
           retention-days: 3

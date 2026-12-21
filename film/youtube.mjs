@@ -13,7 +13,6 @@ const pick = (list) => clean(list.map((n) => process.env[n]).find((v) => clean(v
 const ID = pick(NAMES.id);
 const SECRET = pick(NAMES.secret);
 const REFRESH = pick(NAMES.refresh);
-for (const s of [SECRET, REFRESH]) if (s && process.env.GITHUB_ACTIONS) console.log(`::add-mask::${s}`);
 
 export const youtubeReady = () => Boolean(ID && SECRET && REFRESH);
 export const missing = () => Object.values(NAMES).filter((l) => !pick(l)).map((l) => l[0]);
@@ -77,6 +76,16 @@ export async function status(id) {
   const j = await api(`/videos?part=status,processingDetails,snippet&id=${encodeURIComponent(id)}`);
   const v = j.items?.[0];
   return v ? { privacy: v.status.privacyStatus, upload: v.status.uploadStatus, processing: v.processingDetails?.processingStatus || null, title: v.snippet.title } : null;
+}
+
+// Changes only the privacy of a video this engine uploaded (videos.update, part=status), keeping its other status fields.
+export async function setPrivacy(id, privacy, madeForKids) {
+  const j = await api(`/videos?part=status&id=${encodeURIComponent(id)}`);
+  const st = j.items?.[0]?.status;
+  if (!st) return null;
+  const body = { id, status: { privacyStatus: privacy, embeddable: st.embeddable, license: st.license, publicStatsViewable: st.publicStatsViewable, selfDeclaredMadeForKids: Boolean(madeForKids), containsSyntheticMedia: true } };
+  const u = await api('/videos?part=status', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return u.status?.privacyStatus || null;
 }
 
 export async function setThumbnail(id, jpg) {

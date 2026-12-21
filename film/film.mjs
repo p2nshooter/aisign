@@ -9,10 +9,11 @@
 // • The channel is confirmed before any upload; the privacy status is read back after every upload. quotaExceeded or
 //   uploadLimitExceeded stops the queue until the next day.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { ready, neuronsToday, aiImage, aiText, r2Put, r2Get, r2GetJSON, r2PutJSON, ensureBucket } from './cf.mjs';
+import { ready, neuronsToday, aiImage, aiText, r2Put, r2Get, r2GetJSON, r2PutJSON, r2List, ensureBucket } from './cf.mjs';
 import * as yt from './youtube.mjs';
 import CONFIG from './config.mjs';
 
@@ -24,9 +25,8 @@ const PRIVACY = ['private', 'unlisted', 'public'].includes(process.env.PRIVACY) 
 const IMAGE = '@cf/black-forest-labs/flux-2-klein-4b';
 const TEXT = process.env.TEXT_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const VOICE = process.env.PIPER_VOICE || C.voice || 'voices/en_US-lessac-high.onnx';
-const TMP = process.env.RUNNER_TEMP ? join(process.env.RUNNER_TEMP, 'film') : '/tmp/film';
+const TMP = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'film-'));
 const B = C.bucket;
-mkdirSync(TMP, { recursive: true });
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const seedOf = (k) => createHash('sha256').update(`${C.key}:${k}`).digest().readUInt32BE(0) % 2_000_000_000;
@@ -90,18 +90,18 @@ Return JSON: {"title": "max 60 chars", "logline": "one sentence", "description":
 async function scene(id, p, s) {
   const img = join(TMP, `${id}-${s.i}.png`);
   const mp3 = join(TMP, `${id}-${s.i}.mp3`);
-  for (const [file, key] of [[img, `films/${id}/s${s.i}.png`], [mp3, `films/${id}/s${s.i}.mp3`]]) {
-    if (existsSync(file)) continue;
+  const have = { img: false, mp3: false }; // TMP is a fresh directory each run
+  for (const [file, key, k] of [[img, `films/${id}/s${s.i}.png`, 'img'], [mp3, `films/${id}/s${s.i}.mp3`, 'mp3']]) {
     const b = await r2Get(B, key);
-    if (b) writeFileSync(file, b);
+    if (b) { writeFileSync(file, b, { flag: 'wx' }); have[k] = true; }
   }
-  if (!existsSync(img)) {
+  if (!have.img) {
     if (!(await budget(200))) return false;
     const png = await aiImage(IMAGE, `${s.visual}. ${p.style}. ${C.imageRules}`, 1344, 768, seedOf(`${id}:${s.i}`));
-    writeFileSync(img, png);
+    writeFileSync(img, png, { flag: 'wx' });
     await r2Put(B, `films/${id}/s${s.i}.png`, png, 'image/png');
   }
-  if (!existsSync(mp3)) {
+  if (!have.mp3) {
     const wav = join(TMP, `${id}-${s.i}.wav`);
     execFileSync('python3', ['-m', 'piper', '--model', VOICE, '--output_file', wav, '--length_scale', String(C.pace || 1.08), '--sentence_silence', '0.35'], { input: s.narration, stdio: ['pipe', 'ignore', 'inherit'] });
     sh('ffmpeg', ['-y', '-v', 'error', '-i', wav, '-af', 'highpass=f=70,acompressor=threshold=-18dB:ratio=3,loudnorm=I=-16:TP=-1.5', '-ar', '44100', '-ac', '2', '-b:a', '160k', mp3]);
@@ -172,6 +172,27 @@ function check(f, expectScenes) {
   return { ok: !problems.length, problems, seconds };
 }
 
+// When this run publishes (privacy unlisted or public), films uploaded earlier as private are switched to it too:
+// those in the job log, and any listed in the config as made before the log existed.
+async function publishPending() {
+  if (PRIVACY === 'private') return;
+  const todo = [];
+  for (const key of await r2List(B, 'log/')) {
+    const e = await r2GetJSON(B, key);
+    if (e?.status === 'uploaded' && e.youtube && e.privacy === 'private') todo.push({ key, e, id: e.youtube });
+  }
+  const done = (await r2GetJSON(B, 'published-legacy.json')) || [];
+  for (const id of (C.legacyIds || [])) if (!done.includes(id)) todo.push({ id, legacy: true });
+  for (const t of todo) {
+    try {
+      const now2 = await yt.setPrivacy(t.id, PRIVACY, C.madeForKids);
+      log(`published ${t.id}: ${now2}`);
+      if (t.key) await r2PutJSON(B, t.key, { ...t.e, privacy: now2 });
+      if (t.legacy && now2 === PRIVACY) { done.push(t.id); await r2PutJSON(B, 'published-legacy.json', done); }
+    } catch (e) { log(`publish ${t.id}: ${e.message}`); if (e.reason === 'quotaExceeded') break; }
+  }
+}
+
 const jobLog = (day, id, doc) => r2PutJSON(B, `log/${day}/${id}.json`, { id, ...doc, time: now() });
 
 async function main() {
@@ -182,6 +203,7 @@ async function main() {
     try { ch = await yt.channel(); log(`youtube channel: ${ch ? `${ch.title} (${ch.id}) long uploads ${ch.longUploads}` : 'none for this token'}`); }
     catch (e) { log(`youtube not usable (${e.message}): films are made and kept, the upload waits for working credentials`); }
   } else log(`youtube: secrets missing ${yt.missing().join(', ')}: films are made and kept, the upload waits`);
+  if (ch) await publishPending();
   const day = now().slice(0, 10);
   const maxUploads = Number(process.env.YT_DAILY_UPLOADS || 6);
   const report = [];

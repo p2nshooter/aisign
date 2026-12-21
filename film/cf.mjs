@@ -7,7 +7,6 @@ export const ACC = clean(process.env.CLOUDFLARE_ACCOUNT_ID);
 const KEY = clean(process.env.CLOUDFLARE_API_KEY);
 const EMAIL = clean(process.env.CLOUDFLARE_EMAIL);
 const TOKEN = clean(process.env.CLOUDFLARE_API_TOKEN);
-for (const s of [KEY, TOKEN]) if (s && process.env.GITHUB_ACTIONS) console.log(`::add-mask::${s}`);
 
 export const ready = () => Boolean(ACC && ((KEY && EMAIL) || TOKEN));
 export const AUTH = TOKEN ? { Authorization: `Bearer ${TOKEN}` } : { 'X-Auth-Email': EMAIL, 'X-Auth-Key': KEY };
@@ -39,6 +38,19 @@ export async function r2Get(bucket, key) {
 export async function r2GetJSON(bucket, key) {
   const b = await r2Get(bucket, key);
   return b ? JSON.parse(b.toString('utf8')) : null;
+}
+export async function r2List(bucket, prefix) {
+  const keys = [];
+  let cursor = '';
+  for (let i = 0; i < 50; i += 1) {
+    const r = await call(`/accounts/${ACC}/r2/buckets/${bucket}/objects?prefix=${encodeURIComponent(prefix)}&per_page=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+    const j = await r?.json?.().catch(() => ({}));
+    if (!j?.success) throw new Error(`r2 list ${bucket}/${prefix}: ${r?.status}`);
+    keys.push(...(j.result || []).map((o) => o.key));
+    cursor = j.result_info?.cursor;
+    if (!j.result_info?.is_truncated || !cursor) break;
+  }
+  return keys;
 }
 export const r2PutJSON = (bucket, key, doc) => r2Put(bucket, key, JSON.stringify(doc), 'application/json; charset=utf-8');
 
