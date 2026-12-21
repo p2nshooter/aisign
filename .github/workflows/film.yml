@@ -13,7 +13,7 @@ on:
         default: "3"
       scenes:
         description: "Scenes per film (6-24)"
-        default: "12"
+        default: "16"
       privacy:
         description: "private, unlisted or public"
         default: "private"
@@ -46,7 +46,7 @@ jobs:
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
       FILMS: ${{ inputs.films || '3' }}
-      SCENES: ${{ inputs.scenes || '12' }}
+      SCENES: ${{ inputs.scenes || '16' }}
       PRIVACY: ${{ inputs.privacy || 'private' }}
       YT_DAILY_UPLOADS: "6"
     steps:

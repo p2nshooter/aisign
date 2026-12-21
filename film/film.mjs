@@ -59,7 +59,7 @@ async function plan(id, n) {
   const src = await C.source(n, { r2GetJSON: (k) => r2GetJSON(B, k) });
   if (!src) { log('no new source material left for a film'); return null; }
   if (!(await budget(600))) return null;
-  const user = `${C.brief(src, SCENES)}
+  let user = `${C.brief(src, SCENES)}
 Return JSON: {"title": "max 60 chars", "logline": "one sentence", "description": "3-4 sentences for YouTube", "tags": ["8-12 short tags"],
 "style": "one consistent visual style for every scene (medium, palette, lighting)",
 "scenes": [${SCENES} items: {"narration": "3-4 spoken sentences, 40-60 words, flowing from the previous scene", "visual": "what the picture shows: subject, setting, composition, mood; no text, no logos"}]}`;
@@ -68,6 +68,11 @@ Return JSON: {"title": "max 60 chars", "logline": "one sentence", "description":
     const raw = await aiText(TEXT, [{ role: 'system', content: C.system }, { role: 'user', content: user }], { max_tokens: 3500, temperature: a ? 0.6 : 0.8, response_format: { type: 'json_schema', json_schema: SCHEMA } });
     try { out = parseJSON(raw); } catch (e) { log(`plan attempt ${a + 1}: ${e.message}`); }
     if (out && (!out.title || !Array.isArray(out.scenes) || out.scenes.length < 6)) { log(`plan attempt ${a + 1}: incomplete`); out = null; }
+    if (out) {
+      const words = out.scenes.slice(0, SCENES).map((s) => String(s.narration || '').split(/\s+/).filter(Boolean).length);
+      const avg = words.reduce((x, y) => x + y, 0) / words.length;
+      if (avg < 32 && a < 2) { log(`plan attempt ${a + 1}: narration too short (${avg.toFixed(0)} words a scene), asking again`); out = null; user += '\nIMPORTANT: every scene narration MUST be 40 to 60 words (3 or 4 full sentences). Short narration is rejected.'; }
+    }
   }
   if (!out) throw new Error('plan: no valid script after 3 attempts');
   out.scenes = out.scenes.slice(0, SCENES).map((s, i) => ({ i, narration: String(s.narration).trim(), visual: String(s.visual).trim() }));

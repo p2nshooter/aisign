@@ -10,7 +10,7 @@ const THEMES = [
 ];
 export default {
   key: 'aisign', prefix: 'AS', bucket: 'aisign-film', site: 'https://aisign.my.id', label: 'aisign.my.id',
-  scenes: 12, pace: 1.12, voice: 'voices/en_US-lessac-high.onnx',
+  scenes: 16, pace: 1.12, voice: 'voices/en_US-lessac-high.onnx',
   category: '1', madeForKids: true, lang: 'en', tags: ['kids story', 'bedtime story', 'cartoon for kids', 'moral story', 'aisign'],
   colors: { bg: '0x1b2a3a', title: '0xFFD98A', sub: '0xB9D4E8' },
   playlist: { title: 'aisign Kids Stories', description: 'Original short stories for children, made with AI.' },
