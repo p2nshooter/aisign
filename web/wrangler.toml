@@ -1,0 +1,30 @@
+# aisign.my.id — hub autopost terpusat (pemilik 29–30 Nov 2026). Penyimpanan: R2 saja (tidak pernah D1).
+# Master AXTO v2, Fase 1.5 (21 Des 2026): dipindah dari repo axto ke repo aisign dan akun Cloudflare aisign sendiri.
+name = "aisign-my-id"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+# Worker routes on the zone's existing proxied records (as before the move): DNS and mail records stay untouched.
+routes = [
+  { pattern = "aisign.my.id/*", zone_name = "aisign.my.id" },
+  { pattern = "www.aisign.my.id/*", zone_name = "aisign.my.id" },
+]
+
+# The public journal (built by the axto repository's aisign/statis/bangun.mjs → ./publik) is served as static files;
+# the Worker runs first only for the admin sign-in, its portal and their API.
+[assets]
+directory = "./publik"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+run_worker_first = ["/masuk", "/masuk/*", "/portal", "/portal/*", "/api/*", "/oauth/*"]
+
+[vars]
+ULYAH_API = "https://api.ulyah.com"
+
+[[r2_buckets]]
+binding = "STORE"
+bucket_name = "aisign-data"
+
+[observability]
+enabled = true
