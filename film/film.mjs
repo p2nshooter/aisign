@@ -35,9 +35,15 @@ const dur = (f) => Number(sh('ffprobe', ['-v', 'error', '-show_entries', 'format
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const now = () => new Date().toISOString();
 
+// Cloudflare's usage figures arrive minutes late, so this run also counts what it spent itself (measured on 21 Dec 2026:
+// about 170 neurons per FLUX.2 [klein] picture) and goes by whichever is higher.
+let spent = 0, base = null;
 async function budget(need) {
   const used = await neuronsToday();
-  if (used + need > BATAS) { log(`neurons today ${used} + ${need} > ${BATAS}: stopping until tomorrow`); return false; }
+  if (base === null) base = used;
+  const real = Math.max(used, base + spent);
+  if (real + need > BATAS) { log(`neurons today ${Math.round(real)} + ${need} > ${BATAS}: stopping until tomorrow`); return false; }
+  spent += need;
   return true;
 }
 
@@ -90,7 +96,7 @@ async function scene(id, p, s) {
     if (b) writeFileSync(file, b);
   }
   if (!existsSync(img)) {
-    if (!(await budget(250))) return false;
+    if (!(await budget(200))) return false;
     const png = await aiImage(IMAGE, `${s.visual}. ${p.style}. ${C.imageRules}`, 1344, 768, seedOf(`${id}:${s.i}`));
     writeFileSync(img, png);
     await r2Put(B, `films/${id}/s${s.i}.png`, png, 'image/png');
@@ -223,4 +229,8 @@ async function main() {
   log(`this run: ${report.length} film(s) · neurons today: ${await neuronsToday()}`);
 }
 
-main().catch((e) => { console.error(e.message); process.exit(1); });
+main().catch((e) => {
+  // Workers AI says so when the free daily allocation is used up (code 4006): that is a normal stop, not a failure.
+  if (/daily free allocation|4006/.test(e.message)) { console.log(`stopped: the free Workers AI allocation for today is used up; the film continues next run`); return; }
+  console.error(e.message); process.exit(1);
+});
