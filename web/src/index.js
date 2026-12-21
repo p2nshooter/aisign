@@ -44,6 +44,25 @@ export async function totpOk(secretB32, code, now = Date.now()) {
   return false;
 }
 
+/** First sign-in in this account: no 2FA key yet. Only reached after the ulyah.com admin password was accepted. A new key
+ *  waits 15 minutes as pending; it becomes the key once a code from it is entered. The key is shown only in that answer. */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+async function daftar2fa(env, code) {
+  const PENDING = 'private/aisign-2fa-baru.json';
+  const pend = await readJSON(env.STORE, PENDING);
+  if (pend?.totp && pend.exp > Date.now() && (await totpOk(pend.totp, code))) {
+    const own = { totp: pend.totp, at: new Date().toISOString() };
+    await putJSON(env.STORE, 'private/aisign-2fa.json', own);
+    await env.STORE.delete(PENDING);
+    return own;
+  }
+  const baru = pend?.totp && pend.exp > Date.now() ? pend : { totp: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => B32[b & 31]).join(''), exp: Date.now() + 15 * 60_000 };
+  if (baru !== pend) await putJSON(env.STORE, PENDING, baru);
+  const e = new Error('2fa_daftar');
+  e.daftar = { secret: baru.totp, uri: `otpauth://totp/AISIGN:admin?secret=${baru.totp}&issuer=AISIGN&digits=6&period=30` };
+  throw e;
+}
+
 /** Login: sandi diperiksa API admin ulyah.com, kode 2FA dengan kunci 2FA pemilik (R2 privat). */
 export async function masuk(env, { email, password, code }, fetchImpl = fetch) {
   if (!/^\d{6}$/.test(String(code ?? ''))) throw new Error('kode_2fa');
@@ -56,8 +75,8 @@ export async function masuk(env, { email, password, code }, fetchImpl = fetch) {
   if (r.status !== 200) throw new Error(`server_${r.status}`);
   // kunci 2FA KHUSUS aisign (pemilik, 30 Nov & 1 Des 2026: „2FA nya aisign blm pernah register / blm punya kunci rahasi. bikin
   // dulu biar ga nyampur situs lain“) — tidak memakai kunci Portal admin axto.io
-  const own = await readJSON(env.STORE, 'private/aisign-2fa.json');
-  if (!own?.totp) throw new Error('2fa_belum_ada');
+  let own = await readJSON(env.STORE, 'private/aisign-2fa.json');
+  if (!own?.totp) own = await daftar2fa(env, String(code)); // first sign-in after the move: set up the 2FA key (password already checked)
   if (!(await totpOk(own.totp, String(code)))) throw new Error('kode_2fa');
   const tok = b64u(crypto.getRandomValues(new Uint8Array(32)));
   await putJSON(env.STORE, `aisign/sesi/${await sha256hex(tok)}.json`, { email: String(email).trim().toLowerCase(), exp: Date.now() + 12 * 3600_000 });
@@ -161,7 +180,7 @@ export default {
     if (method === 'POST' && request.headers.get('origin') && request.headers.get('origin') !== url.origin) return json({ error: 'origin' }, 403);
     if (p === '/api/masuk' && method === 'POST') {
       const b = await request.json().catch(() => ({}));
-      try { return json({ ok: true }, 200, { 'set-cookie': await masuk(env, b) }); } catch (e) { return json({ error: String(e.message) }, 401); }
+      try { return json({ ok: true }, 200, { 'set-cookie': await masuk(env, b) }); } catch (e) { return json({ error: String(e.message), ...(e.daftar ? { daftar: e.daftar } : {}) }, 401); }
     }
     const s = await sesi(env, request);
     if (p === '/api/keluar' && method === 'POST') {
@@ -273,7 +292,7 @@ form{display:grid;gap:12px;margin-top:22px}label{font-size:12px;letter-spacing:.
 const ALASAN={email:'Email tidak dikenali.',sandi:'Kata sandi salah.',kode_2fa:'Kode 2FA salah atau kedaluwarsa.',rate_limited:'Terlalu banyak percobaan, tunggu sebentar.','2fa_belum_ada':'Kunci 2FA belum tersedia di server.',input:'Lengkapi semua isian.'};
 document.getElementById('f').addEventListener('submit',async ev=>{ev.preventDefault();const p=document.getElementById('pesan');p.textContent='Memeriksa…';
 const b=Object.fromEntries(new FormData(ev.target));const r=await fetch('/api/masuk',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
-if(r.ok){location.href='/portal'}else{const j=await r.json().catch(()=>({}));p.textContent=ALASAN[j.error]||'Gagal masuk ('+(j.error||r.status)+').'}});
+if(r.ok){location.href='/portal'}else{const j=await r.json().catch(()=>({}));if(j.daftar){p.innerHTML='';const t=document.createElement('div');t.innerHTML='<b>Pasang 2FA aisign</b><br>Tambahkan kunci ini di aplikasi authenticator, lalu isi kode 6 angkanya dan tekan Masuk lagi (berlaku 15 menit):<br><code style="user-select:all;word-break:break-all"></code><br><a>Buka di aplikasi authenticator</a>';t.querySelector('code').textContent=j.daftar.secret;t.querySelector('a').href=j.daftar.uri;p.append(t);document.getElementById('k').value='';return}p.textContent=ALASAN[j.error]||'Gagal masuk ('+(j.error||r.status)+').'}});
 </script></body></html>`;
 }
 

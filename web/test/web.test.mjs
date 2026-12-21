@@ -70,3 +70,27 @@ test('halaman: tanpa kata koin, tanpa kunci; animasi menghormati prefers-reduced
     assert.match(h, /prefers-reduced-motion/);
   }
 });
+
+test('first sign-in in a new account: 2FA key is set up only after the password, and only with a valid code', async () => {
+  const mod = await import('../src/index.js');
+  const store = new Map();
+  const env = { ULYAH_API: 'https://api.example', STORE: {
+    get: async (k) => (store.has(k) ? { text: async () => store.get(k) } : null),
+    put: async (k, v) => { store.set(k, typeof v === 'string' ? v : String(v)); },
+    delete: async (k) => { store.delete(k); },
+  } };
+  const okPw = async () => new Response('{}', { status: 200 });
+  const badPw = async () => new Response('{"code":"wrong_password"}', { status: 401 });
+  await assert.rejects(mod.masuk(env, { email: 'a@b.c', password: 'x', code: '000000' }, badPw), /sandi/);
+  assert.equal(store.size, 0);
+  let daftar;
+  try { await mod.masuk(env, { email: 'a@b.c', password: 'x', code: '000000' }, okPw); } catch (e) { assert.equal(e.message, '2fa_daftar'); daftar = e.daftar; }
+  assert.match(daftar.secret, /^[A-Z2-7]{32}$/);
+  assert.ok(!store.has('private/aisign-2fa.json'));
+  // a code from the shown key activates it
+  const code = await (async () => { for (let c = 0; c < 1e6; c += 1) { const s = String(c).padStart(6, '0'); if (await mod.totpOk(daftar.secret, s)) return s; } })();
+  const cookie = await mod.masuk(env, { email: 'a@b.c', password: 'x', code }, okPw);
+  assert.match(cookie, /aisign_s=/);
+  assert.ok(store.has('private/aisign-2fa.json'));
+  assert.ok(!store.has('private/aisign-2fa-baru.json'));
+});
