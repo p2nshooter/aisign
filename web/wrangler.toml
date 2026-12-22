@@ -10,14 +10,8 @@ routes = [
   { pattern = "www.aisign.my.id/*", zone_name = "aisign.my.id" },
 ]
 
-# The public journal (built by the axto repository's aisign/statis/bangun.mjs → ./publik) is served as static files;
-# the Worker runs first only for the admin sign-in, its portal and their API.
-[assets]
-directory = "./publik"
-binding = "ASSETS"
-html_handling = "auto-trailing-slash"
-not_found_handling = "404-page"
-run_worker_first = ["/masuk", "/masuk/*", "/portal", "/portal/*", "/api/*", "/oauth/*"]
+# Owner (22 Dec 2026): aisign.my.id is only the autopost hub again — the homepage is the admin sign-in with 2FA.
+# The public journal (static pages from the museum catalogue) is no longer served here.
 
 [vars]
 ULYAH_API = "https://api.ulyah.com"

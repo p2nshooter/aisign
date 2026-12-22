@@ -42,9 +42,9 @@ test('router: beranda = login; portal & API butuh sesi; robots menutup situs; PO
   assert.equal(masukPage.status, 200);
   assert.match(await masukPage.text(), /Kode 2FA/);
   assert.match((await get('/portal')).headers.get('location'), /\/masuk$/);
-  // with the static journal bound, other paths go to the assets
-  const aset = await app.fetch(new Request('https://aisign.my.id/kurasi/'), { ...env, ASSETS: { fetch: () => new Response('jurnal') } });
-  assert.equal(await aset.text(), 'jurnal');
+  // autopost hub only: the old journal pages are gone
+  assert.equal((await get('/kurasi/')).status, 404);
+  assert.equal((await get('/en/')).status, 404);
   assert.equal((await get('/api/status')).status, 401);
   assert.match(await (await get('/robots.txt')).text(), /Disallow: \//);
   const lintas = await app.fetch(new Request('https://aisign.my.id/api/masuk', { method: 'POST', headers: { origin: 'https://jahat.example' }, body: '{}' }), env);
