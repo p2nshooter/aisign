@@ -4,7 +4,7 @@ name: Film engine
 # No database: R2 bucket aisign-film holds only checkpoints and a small job log. A stopped film continues the next run.
 on:
   schedule:
-    - cron: "20 0 * * *"
+    - cron: "15 8 * * *"
     - cron: "20 12 * * *"
     - cron: "53 19 * * *"
   workflow_dispatch:
