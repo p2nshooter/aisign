@@ -9,6 +9,15 @@ const THEMES = [
   'a goat and a sheep who stop arguing and become friends', 'a baby whale who learns to listen to her mother', 'a monkey who learns to tidy up',
 ];
 export default {
+  // Animated cartoon episodes (owner approved the Pip and Tala sample on 22 Dec 2026). Original recurring characters.
+  animated: true, shots: 18, episodesPerDay: 1,
+  cast: [
+    { key: 'Pip', look: 'Pip, a small round sky-blue robot with one big round eye screen, a short antenna with a red ball, stubby arms' },
+    { key: 'Tala', look: 'Tala, a cheerful 8-year-old girl with short black hair, big eyes, a bright yellow raincoat and red boots' },
+  ],
+  voices: { Tala: { model: 'en/en_US/amy/medium/en_US-amy-medium' }, Pip: { model: 'en/en_US/ryan/medium/en_US-ryan-medium', pace: 0.95, pitch: 1.25 }, narrator: { model: 'en/en_US/lessac/medium/en_US-lessac-medium', pace: 1.05 } },
+  animStyle: 'bright 2D anime cartoon, clean bold outlines, cel shading, vivid colours, TV cartoon look, original characters, 16:9 wide shot',
+  animBrief: (src) => `A gentle animated episode for children aged 3 to 8 starring Pip and Tala about ${src.topic}. Pip and Tala talk to each other; a narrator opens and closes the episode. End with the kind lesson said in one sentence.`,
   key: 'aisign', prefix: 'AS', bucket: 'aisign-film', site: 'https://aisign.my.id', label: 'aisign.my.id',
   cartoon: true, scenes: 16, pace: 1.12, voice: 'voices/en_US-lessac-high.onnx',
   category: '1', madeForKids: true, lang: 'en', tags: ['kids story', 'bedtime story', 'cartoon for kids', 'moral story', 'aisign'],
