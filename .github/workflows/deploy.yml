@@ -1,15 +1,12 @@
 name: Deploy aisign.my.id
 
 # Master AXTO v2, Phase 1.5: aisign.my.id runs from THIS repository and THIS repository's own Cloudflare account
-# (its CLOUDFLARE_* secrets only). The public journal is rebuilt daily from the museum's public catalogue (the public
-# repository p2nshooter/axto, read only, no secrets) and served as static files; the Worker serves only sign-in, portal,
-# API and OAuth. Storage: R2 only (bucket aisign-data), created here if missing.
+# (its CLOUDFLARE_* secrets only). Autopost hub only (owner, 22 Dec 2026): the homepage is the admin sign-in with 2FA,
+# then the portal, API and OAuth. No public journal. Storage: R2 only (bucket aisign-data), created here if missing.
 on:
   push:
     branches: [main]
     paths: ['web/**', '.github/workflows/deploy.yml']
-  schedule:
-    - cron: '17 0 * * *'
   workflow_dispatch: {}
 
 permissions:
@@ -43,17 +40,6 @@ jobs:
       - name: Tests
         working-directory: web
         run: node --test test/*.test.mjs
-      - name: Museum catalogue (public repository, read only)
-        uses: actions/checkout@v4
-        with:
-          repository: p2nshooter/axto
-          path: museum
-      - name: Build the public journal
-        run: |
-          npm ci --prefix museum/worker --no-audit --no-fund
-          KELUAR=../web/publik node museum/aisign/statis/bangun.mjs
-          test -f web/publik/index.html
-          echo "journal pages: $(find web/publik -name '*.html' | wc -l)"
       - name: R2 bucket aisign-data
         run: |
           API=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets
@@ -69,7 +55,7 @@ jobs:
         run: |
           sleep 15
           fail=0
-          for p in / /en/ /masuk /robots.txt; do
+          for p in / /masuk /robots.txt; do
             for t in 1 2 3 4 5 6; do c=$(curl -s -o /dev/null -w '%{http_code}' "https://aisign.my.id$p"); [ "$c" = 200 ] && break; sleep 10; done
             echo "$c $p"; [ "$c" = 200 ] || fail=1
           done

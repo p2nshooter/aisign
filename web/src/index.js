@@ -169,8 +169,8 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname;
     const method = request.method;
-    // the public journal is static (assets); this Worker answers only /masuk, /portal, /api/* and /oauth/*
-    if (p === '/robots.txt' && !env.ASSETS) return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
+    // autopost hub only (owner, 22 Dec 2026): the homepage is the admin sign-in with 2FA; nothing else is public
+    if (p === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
     let m = /^\/oauth\/(pinterest|threads|linkedin)\/(mulai|callback)$/.exec(p);
     if (m) {
       if (m[2] === 'mulai') { if (!(await sesi(env, request))) return Response.redirect(`${url.origin}/masuk`, 302); return oauthMulai(env, m[1], url); }
@@ -218,8 +218,7 @@ export default {
       return json({ error: 'not_found' }, 404);
     }
     if (p === '/portal' || p === '/portal/') return s ? html(halamanPortal()) : Response.redirect(`${url.origin}/masuk`, 302);
-    if (p === '/masuk' || p === '/masuk/' || (p === '/' && !env.ASSETS)) return s ? Response.redirect(`${url.origin}/portal`, 302) : html(halamanMasuk());
-    if (env.ASSETS) return env.ASSETS.fetch(request);
+    if (p === '/masuk' || p === '/masuk/' || p === '/') return s ? Response.redirect(`${url.origin}/portal`, 302) : html(halamanMasuk());
     return new Response('Tidak ditemukan', { status: 404 });
   },
 };
