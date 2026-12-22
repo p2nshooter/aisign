@@ -126,3 +126,18 @@ test('pool kunci: simpan, status tanpa nilai, hapus; tanpa sesi ditolak', async 
   assert.equal((await kirim({ nama: 'KAGGLE_KEY', nilai: '' })).status, 200);
   assert.ok(!data.get('private/kunci-pool.json').includes('KAGGLE_KEY'));
 });
+
+test('first sign-in with the 2FA box left empty shows the new key; with a key in place an empty box is refused', async () => {
+  const mod = await import('../src/index.js');
+  const data = new Map();
+  const STORE = { get: async (k) => (data.has(k) ? { text: async () => data.get(k) } : null), put: async (k, v) => { data.set(k, String(v)); }, delete: async (k) => { data.delete(k); } };
+  const env = { STORE, ADMIN_EMAIL: 'admin@contoh.id', ADMIN_PASSWORD: 'rahasia-uji' };
+  await assert.rejects(mod.masuk(env, { email: 'admin@contoh.id', password: 'salah', code: '' }), /sandi/);
+  let daftar;
+  try { await mod.masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code: '' }); } catch (e) { assert.equal(e.message, '2fa_daftar'); daftar = e.daftar; }
+  assert.match(daftar.secret, /^[A-Z2-7]{32}$/);
+  const code = await (async () => { for (let c = 0; c < 1e6; c += 1) { const s = String(c).padStart(6, '0'); if (await mod.totpOk(daftar.secret, s)) return s; } })();
+  assert.match(await mod.masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code }), /aisign_s=/);
+  await assert.rejects(mod.masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code: '' }), /kode_2fa/);
+  await assert.rejects(mod.masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code: '12ab' }), /kode_2fa/);
+});
