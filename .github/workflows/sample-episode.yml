@@ -1,0 +1,25 @@
+name: Sample animated episode
+# One short sample episode with moving characters, voices and music, made on Kaggle's free GPU, kept as a run artifact
+# for the owner to look at before the daily films switch to this style. Uploads nothing to YouTube.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install -q "kaggle>=2.2"
+      - run: python3 film/kaggle_push.py film/sample_episode.py sample-episode out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sample-episode
+          path: |
+            out/sample.mp4
+            out/k*.png
+          if-no-files-found: warn
+          retention-days: 14
