@@ -73,6 +73,13 @@ jobs:
             for t in 1 2 3 4 5 6; do c=$(curl -s -o /dev/null -w '%{http_code}' "https://aisign.my.id$p"); [ "$c" = 200 ] && break; sleep 10; done
             echo "$c $p"; [ "$c" = 200 ] || fail=1
           done
+          # sign-in backend: a made-up address must get "email" (aisign's own check), never server_522
+          m=$(curl -s -X POST https://aisign.my.id/api/masuk -H 'content-type: application/json' -H 'origin: https://aisign.my.id' --data '{"email":"bukan-admin@contoh.invalid","password":"x","code":"000000"}')
+          echo "sign-in with a made-up address: $m"
+          echo "$m" | grep -q '"email"' || { echo "::error::sign-in backend did not answer as expected"; fail=1; }
+          # 2FA key: present or not (date only, never the key)
+          o=$(curl -s -H "X-Auth-Email: $CLOUDFLARE_EMAIL" -H "X-Auth-Key: $CLOUDFLARE_API_KEY" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/aisign-data/objects/private/aisign-2fa.json")
+          if echo "$o" | jq -e .totp > /dev/null 2>&1; then echo "2FA key: ada, dipasang $(echo "$o" | jq -r '.at // "tanggal tidak tercatat"')"; else echo "2FA key: belum ada (login pertama akan menampilkan QR baru)"; fi
           c=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://aisign.my.id/api/impor -H 'content-type: application/json' --data '{}')
           echo "$c /api/impor without a token (401 expected)"; [ "$c" = 401 ] || fail=1
           exit $fail
