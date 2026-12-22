@@ -63,16 +63,27 @@ async function daftar2fa(env, code) {
   throw e;
 }
 
-/** Login: sandi diperiksa API admin ulyah.com, kode 2FA dengan kunci 2FA pemilik (R2 privat). */
+/** Login: sandi diperiksa dengan secret admin aisign sendiri (atau, tanpa secret itu, API admin ulyah.com), kode 2FA dengan kunci 2FA pemilik (R2 privat). */
 export async function masuk(env, { email, password, code }, fetchImpl = fetch) {
   if (!/^\d{6}$/.test(String(code ?? ''))) throw new Error('kode_2fa');
   if (!email || !password || String(email).length > 200 || String(password).length > 200) throw new Error('input');
-  const r = await fetchImpl(`${env.ULYAH_API ?? 'https://api.ulyah.com'}/admin/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://ulyah.com' }, body: JSON.stringify({ email: String(email).trim(), password: String(password) }) });
-  let j = {};
-  try { j = await r.json(); } catch { j = {}; }
-  if (r.status === 429) throw new Error('rate_limited');
-  if (r.status === 401) throw new Error(j?.code === 'unknown_email' ? 'email' : j?.code === 'wrong_password' ? 'sandi' : 'kredensial');
-  if (r.status !== 200) throw new Error(`server_${r.status}`);
+  if (env.ADMIN_EMAIL && env.ADMIN_PASSWORD) {
+    // aisign's own admin sign-in (Worker secrets from this repository's AISIGN_ADMIN_EMAIL / AISIGN_ADMIN_PASSWORD):
+    // aisign no longer depends on api.ulyah.com being up. Compared through HMAC so the time taken says nothing.
+    const kunci = crypto.getRandomValues(new Uint8Array(16)).join('.');
+    const sama = async (a, b) => (await hmac(kunci, a)) === (await hmac(kunci, b));
+    const emailOk = await sama(String(email).trim().toLowerCase(), String(env.ADMIN_EMAIL).trim().toLowerCase());
+    const sandiOk = await sama(String(password), String(env.ADMIN_PASSWORD));
+    if (!emailOk) throw new Error('email');
+    if (!sandiOk) throw new Error('sandi');
+  } else {
+    const r = await fetchImpl(`${env.ULYAH_API ?? 'https://api.ulyah.com'}/admin/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://ulyah.com' }, body: JSON.stringify({ email: String(email).trim(), password: String(password) }) });
+    let j = {};
+    try { j = await r.json(); } catch { j = {}; }
+    if (r.status === 429) throw new Error('rate_limited');
+    if (r.status === 401) throw new Error(j?.code === 'unknown_email' ? 'email' : j?.code === 'wrong_password' ? 'sandi' : 'kredensial');
+    if (r.status !== 200) throw new Error(`server_${r.status}`);
+  }
   // kunci 2FA KHUSUS aisign (pemilik, 30 Nov & 1 Des 2026: „2FA nya aisign blm pernah register / blm punya kunci rahasi. bikin
   // dulu biar ga nyampur situs lain“) — tidak memakai kunci Portal admin axto.io
   let own = await readJSON(env.STORE, 'private/aisign-2fa.json');
