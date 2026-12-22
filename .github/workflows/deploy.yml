@@ -51,6 +51,18 @@ jobs:
       - name: Deploy
         working-directory: web
         run: set -o pipefail; npx --yes wrangler@4 deploy 2>&1 | grep -vi telemetry
+      - name: Admin sign-in secrets (values never printed)
+        working-directory: web
+        env:
+          A_EMAIL: ${{ secrets.AISIGN_ADMIN_EMAIL }}
+          A_SANDI: ${{ secrets.AISIGN_ADMIN_PASSWORD }}
+        run: |
+          if [ -z "$A_EMAIL" ] || [ -z "$A_SANDI" ]; then
+            echo "::warning::AISIGN_ADMIN_EMAIL / AISIGN_ADMIN_PASSWORD belum ada di repository aisign: sign-in masih lewat api.ulyah.com"
+            exit 0
+          fi
+          printf '%s' "$A_EMAIL" | npx --yes wrangler@4 secret put ADMIN_EMAIL > /dev/null 2>&1 && echo "ADMIN_EMAIL: terpasang" || { echo "::error::ADMIN_EMAIL gagal dipasang"; exit 1; }
+          printf '%s' "$A_SANDI" | npx --yes wrangler@4 secret put ADMIN_PASSWORD > /dev/null 2>&1 && echo "ADMIN_PASSWORD: terpasang" || { echo "::error::ADMIN_PASSWORD gagal dipasang"; exit 1; }
       - name: Smoke test
         run: |
           sleep 15

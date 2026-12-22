@@ -94,3 +94,14 @@ test('first sign-in in a new account: 2FA key is set up only after the password,
   assert.ok(store.has('private/aisign-2fa.json'));
   assert.ok(!store.has('private/aisign-2fa-baru.json'));
 });
+
+test('masuk: with aisign own admin secrets, api.ulyah.com is not called', async () => {
+  const data = new Map();
+  const STORE = { get: async (k) => (data.has(k) ? { text: async () => data.get(k) } : null), put: async (k, v) => { data.set(k, v); }, delete: async (k) => { data.delete(k); } };
+  data.set('private/aisign-2fa.json', JSON.stringify({ totp: 'JBSWY3DPEHPK3PXP' }));
+  const env = { STORE, ADMIN_EMAIL: 'Admin@Contoh.id', ADMIN_PASSWORD: 'rahasia-uji' };
+  const mati = async () => { throw new Error('api.ulyah.com tidak boleh dipanggil'); };
+  await assert.rejects(masuk(env, { email: 'lain@contoh.id', password: 'rahasia-uji', code: '000000' }, mati), /email/);
+  await assert.rejects(masuk(env, { email: 'admin@contoh.id', password: 'salah', code: '000000' }, mati), /sandi/);
+  await assert.rejects(masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code: '000000' }, mati), /kode_2fa/);
+});
