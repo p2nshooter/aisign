@@ -6,6 +6,7 @@ on:
   schedule:
     - cron: "20 0 * * *"
     - cron: "20 12 * * *"
+    - cron: "53 19 * * *"
   workflow_dispatch:
     inputs:
       films:
