@@ -111,18 +111,6 @@ const KEAMANAN = {
 const html = (body) => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow', ...KEAMANAN } });
 
 /* ───────────────────────────── OAuth universal (Pinterest, Threads, LinkedIn) ───────────────────────────── */
-/** Central key pool (owner, 22 Dec 2026): keys the engines use, entered by the owner in the portal and kept in R2
- *  (private/kunci-pool.json). The portal only ever shows whether a key is set and when; a value never leaves R2 through
- *  the Worker. The engines' workflows load the pool themselves (ops/kunci-pool.mjs). */
-export const KUNCI_POOL = [
-  ['Kaggle', ['KAGGLE_USERNAME', 'KAGGLE_KEY', 'KAGGLE_API_TOKEN']],
-  ['YouTube', ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET', 'YOUTUBE_REFRESH_TOKEN']],
-  ['Google', ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN']],
-  ['Cloudflare Workers AI', ['CLOUDFLARE_API_TOKEN']],
-];
-const POOL = 'private/kunci-pool.json';
-const namaSah = (n) => /^[A-Z][A-Z0-9_]{1,63}$/.test(String(n ?? ''));
-
 export const PENYEDIA = {
   pinterest: {
     authorize: 'https://www.pinterest.com/oauth/',
@@ -240,25 +228,6 @@ export default {
         await putJSON(env.STORE, 'aisign/cfg/jeda.json', cur);
         return json({ ok: true, jeda: cur });
       }
-      if (p === '/api/kunci' && method === 'GET') {
-        const pool = (await readJSON(env.STORE, POOL)) ?? {};
-        const dikenal = new Set(KUNCI_POOL.flatMap(([, n]) => n));
-        const lain = Object.keys(pool).filter((n) => !dikenal.has(n)).sort();
-        const isi = (n) => ({ nama: n, ada: Boolean(pool[n]?.nilai), at: pool[n]?.at ?? null });
-        return json({ grup: [...KUNCI_POOL.map(([g, n]) => ({ grup: g, kunci: n.map(isi) })), ...(lain.length ? [{ grup: 'Lainnya', kunci: lain.map(isi) }] : [])] });
-      }
-      if (p === '/api/kunci' && method === 'POST') {
-        const b = await request.json().catch(() => ({}));
-        const nama = String(b.nama ?? '').trim().toUpperCase();
-        if (!namaSah(nama)) return json({ error: 'nama' }, 400);
-        const nilai = typeof b.nilai === 'string' ? b.nilai.trim() : '';
-        if (nilai.length > 8000) return json({ error: 'terlalu_panjang' }, 400);
-        const pool = (await readJSON(env.STORE, POOL)) ?? {};
-        if (nilai) pool[nama] = { nilai, at: new Date().toISOString() };
-        else delete pool[nama];
-        await putJSON(env.STORE, POOL, pool);
-        return json({ ok: true, nama, ada: Boolean(nilai) });
-      }
       return json({ error: 'not_found' }, 404);
     }
     if (p === '/portal' || p === '/portal/') return s ? html(halamanPortal()) : Response.redirect(`${url.origin}/masuk`, 302);
@@ -366,8 +335,6 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;margi
 <main class="lapis">
 <section class="grid" id="kartu" aria-live="polite"></section>
 <section class="kaca sambung" style="padding:16px" id="oauth"></section>
-<section class="kaca riwayat" id="pool"><h2 style="margin:0 0 6px;font-size:18px">Kunci API (pool pusat)</h2><p class="muted" style="font-size:13px;margin:0 0 12px">Tempel kunci lalu tekan Simpan. Nilainya disimpan di R2 privat dan tidak pernah ditampilkan lagi; mesin film dan autopost membacanya dari sini. Kosongkan lalu Simpan untuk menghapus.</p><div id="daftarKunci" class="muted">Memuat…</div>
-<form id="kunciBaru" style="display:grid;grid-template-columns:1fr 2fr auto;gap:8px;margin-top:14px"><input name="nama" placeholder="NAMA_KUNCI_LAIN" autocomplete="off" spellcheck="false"><input name="nilai" type="password" placeholder="Nilai" autocomplete="off"><button class="tombol">Tambah</button></form></section>
 <section class="kaca riwayat"><h2 style="margin:0 0 10px;font-size:18px">Riwayat posting (7 hari)</h2><div class="tab" id="tab"></div><div id="daftar" class="muted">Memuat…</div></section>
 </main>
 <script>${LANGIT}
@@ -389,11 +356,6 @@ document.getElementById('keluar').onclick=async()=>{await fetch('/api/keluar',{m
 function gambarTab(){document.getElementById('tab').innerHTML=AKUN.map(a=>'<button class="tombol" aria-pressed="'+(a===aktif)+'" data-a="'+a+'">@'+a+'</button>').join('');document.querySelectorAll('#tab button').forEach(b=>b.onclick=()=>{aktif=b.dataset.a;gambarTab();riwayat()})}
 async function riwayat(){const r=await fetch('/api/riwayat?akun='+encodeURIComponent(aktif));const j=await r.json();const p=j.hari.flatMap(h=>h.posting.slice().reverse());
 document.getElementById('daftar').innerHTML=p.length?p.map(x=>'<div class="post"><div><time>'+new Date(x.at).toLocaleString('id-ID')+'</time><pre>'+esc(x.teks)+'</pre></div><div><a href="'+esc(x.url)+'" target="_blank" rel="noopener">Lihat di X</a></div></div>').join(''):'<p class="muted">Belum ada posting dari mesin untuk akun ini.</p>'}
-async function kunci(){const r=await fetch('/api/kunci');if(!r.ok)return;const j=await r.json();
-document.getElementById('daftarKunci').innerHTML=j.grup.map(g=>'<h3 style="font-size:14px;margin:12px 0 6px">'+esc(g.grup)+'</h3>'+g.kunci.map(k=>'<form class="satuKunci" data-nama="'+esc(k.nama)+'" style="display:grid;grid-template-columns:minmax(150px,1fr) 2fr auto;gap:8px;align-items:center;margin:6px 0"><code style="font-size:12px;word-break:break-all">'+esc(k.nama)+'<br><span class="muted">'+(k.ada?'✓ tersimpan '+new Date(k.at).toLocaleDateString('id-ID'):'belum diisi')+'</span></code><input type="password" name="nilai" autocomplete="off" placeholder="'+(k.ada?'Ganti nilai…':'Tempel nilai…')+'"><button class="tombol">Simpan</button></form>').join('')).join('');
-document.querySelectorAll('.satuKunci').forEach(f=>f.onsubmit=e=>{e.preventDefault();simpan(f.dataset.nama,f.nilai.value)})}
-async function simpan(nama,nilai){const r=await fetch('/api/kunci',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({nama,nilai})});if(!r.ok){alert('Belum tersimpan. Periksa nama kunci (huruf besar, angka, garis bawah).');return}kunci()}
-document.getElementById('kunciBaru').onsubmit=e=>{e.preventDefault();const f=e.target;simpan(f.nama.value.trim().toUpperCase(),f.nilai.value);f.reset()};
-gambarTab();muat();riwayat();kunci();setInterval(muat,60000);
+gambarTab();muat();riwayat();setInterval(muat,60000);
 </script></body></html>`;
 }
