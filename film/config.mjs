@@ -10,14 +10,15 @@ const THEMES = [
 ];
 export default {
   key: 'aisign', prefix: 'AS', bucket: 'aisign-film', site: 'https://aisign.my.id', label: 'aisign.my.id',
-  scenes: 16, pace: 1.12, voice: 'voices/en_US-lessac-high.onnx',
+  cartoon: true, scenes: 16, pace: 1.12, voice: 'voices/en_US-lessac-high.onnx',
   category: '1', madeForKids: true, lang: 'en', tags: ['kids story', 'bedtime story', 'cartoon for kids', 'moral story', 'aisign'],
   colors: { bg: '0x1b2a3a', title: '0xFFD98A', sub: '0xB9D4E8' },
   playlist: { title: 'aisign Kids Stories', description: 'Original short stories for children, made with AI.' },
   system: 'You write gentle, ORIGINAL picture-book stories for children aged 3 to 8. Simple words, warm tone, one clear kind lesson. No existing characters, brands, celebrities or real people. Nothing scary, violent, sad without comfort, or unsafe to copy. Output strict JSON only.',
   async source(n) { const t = THEMES[n % THEMES.length]; return { topic: t, ref: null }; },
   brief: (src, scenes) => `Write a narrated children's story in ${scenes} scenes (about ${Math.round(scenes * 20 / 60)} minutes) about ${src.topic}. Give the main animal a friendly invented name and keep the same characters and look in every scene. End with the lesson said kindly in one sentence.`,
-  imageRules: 'Soft watercolor children\'s picture-book illustration, warm pastel colours, friendly round shapes, gentle light, the same character design in every picture, 16:9, no text, no letters, no watermark.',
+  imageRules: 'Bright 2D anime-style cartoon background painting, cel shading, clean bold outlines, vivid cheerful colours, simple shapes, 16:9, no text, no letters, no watermark.',
+  characterStyle: 'ORIGINAL character, bright 2D anime-style cartoon, cel shading, clean bold outlines, big friendly eyes, simple shapes, vivid colours; not resembling any existing cartoon character.',
   descriptionExtra: (p) => `Lesson: ${p.logline}`,
   disclosure: 'An original story by aisign.my.id. Script, pictures and voice were made with AI (synthetic media).',
   endLines: ['An original story · aisign.my.id', 'Pictures, voice and story made with AI'],
