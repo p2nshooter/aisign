@@ -105,3 +105,24 @@ test('masuk: with aisign own admin secrets, api.ulyah.com is not called', async 
   await assert.rejects(masuk(env, { email: 'admin@contoh.id', password: 'salah', code: '000000' }, mati), /sandi/);
   await assert.rejects(masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code: '000000' }, mati), /kode_2fa/);
 });
+
+test('pool kunci: simpan, status tanpa nilai, hapus; tanpa sesi ditolak', async () => {
+  const data = new Map();
+  const STORE = { get: async (k) => (data.has(k) ? { text: async () => data.get(k) } : null), put: async (k, v) => { data.set(k, v); }, delete: async (k) => { data.delete(k); } };
+  const env = { STORE };
+  assert.equal((await app.fetch(new Request('https://aisign.my.id/api/kunci'), env)).status, 401);
+  // a session as the sign-in makes it
+  const tok = 'sesi-uji-0123456789abcdef';
+  const { createHash } = await import('node:crypto');
+  data.set(`aisign/sesi/${createHash('sha256').update(tok).digest('hex')}.json`, JSON.stringify({ exp: Date.now() + 60_000 }));
+  const h = { cookie: `aisign_s=${tok}`, origin: 'https://aisign.my.id', 'content-type': 'application/json' };
+  const kirim = (b) => app.fetch(new Request('https://aisign.my.id/api/kunci', { method: 'POST', headers: h, body: JSON.stringify(b) }), env);
+  assert.equal((await kirim({ nama: 'KAGGLE_KEY', nilai: 'rahasia-uji-123' })).status, 200);
+  assert.equal((await kirim({ nama: 'salah nama', nilai: 'x' })).status, 400);
+  const j = await (await app.fetch(new Request('https://aisign.my.id/api/kunci', { headers: h }), env)).json();
+  const k = j.grup.find((g) => g.grup === 'Kaggle').kunci.find((x) => x.nama === 'KAGGLE_KEY');
+  assert.equal(k.ada, true);
+  assert.ok(!JSON.stringify(j).includes('rahasia-uji-123'), 'the value never comes back');
+  assert.equal((await kirim({ nama: 'KAGGLE_KEY', nilai: '' })).status, 200);
+  assert.ok(!data.get('private/kunci-pool.json').includes('KAGGLE_KEY'));
+});
