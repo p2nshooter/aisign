@@ -19,6 +19,9 @@ on:
       privacy:
         description: "private, unlisted or public"
         default: "public"
+      episodes:
+        description: "Episodes allowed today (1 normally; more for a test)"
+        default: "1"
   push:
     branches: [claude/film-anak, claude/film-kartun]
     paths:
@@ -54,6 +57,7 @@ jobs:
       SCENES: ${{ inputs.scenes || '16' }}
       PRIVACY: ${{ inputs.privacy || 'public' }}
       YT_DAILY_UPLOADS: "6"
+      EPISODES_PER_DAY: ${{ inputs.episodes || '1' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
