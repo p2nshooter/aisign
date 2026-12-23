@@ -515,7 +515,7 @@ async function longFilm(ch, day, maxUploads, report) {
   const theme = themes[(state.n + Math.floor(Date.parse(day) / 864e5)) % themes.length];
   const id = `${C.prefix}-${day.replace(/-/g, '')}-${sha(`${Date.now()}${Math.random()}`).slice(0, 6).toUpperCase()}`;
   const minutes = Number(process.env.MINUTES || C.minutes || 10);
-  const chapters = Math.max(3, Math.round(minutes * 0.8)), beats = 5;
+  const chapters = Math.max(3, Math.round(minutes)), beats = 5;
   const job = { id, brief: C.longBrief ? C.longBrief(src) : C.animBrief(src), theme, system: C.system, cast: C.cast || [], style: C.animStyle, minutes, chapters, beats, clips: Number(process.env.CLIPS || C.clips || 6) };
   log(`long film: ${id}, theme "${theme}", about ${minutes} minutes (${chapters} chapters x ${beats} beats) goes to a Kaggle GPU session`);
   const outDir = await kaggleRun(C.key, [job], TMP, log, 'long_gen.py');

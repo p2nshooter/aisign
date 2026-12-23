@@ -51,11 +51,14 @@ The story has a clear beginning, a problem, attempts, a turning point and a warm
         log(job['id'], 'no outline'); continue
     beats, story = [], ''
     for ci, ch in enumerate(outline['chapters'][:nch]):
-        part = ask(job['system'], f"""Film: {outline['title']}. Theme: {job['theme']}. Cast: {castline}.
+        got = []
+        for tries in range(3):
+          part = ask(job['system'], f"""Film: {outline['title']}. Theme: {job['theme']}. Cast: {castline}.
 Story so far: {story[-1500:] or '(this is the start)'}
 Now write chapter {ci + 1} of {nch}: {ch.get('name', '')}: {ch.get('summary', '')}
-Return JSON only: {{"beats": [{nb} items: {{"narration": "what the narrator says, 3 full sentences, 40 to 55 words, flowing on from the last beat; characters may speak in short quotes", "visual": "the picture: place, time of day, which characters and what they do; no text", "move": "one short sentence of gentle movement for this picture"}}]}}""", 2600)
-        got = (part or {}).get('beats') or []
+Return JSON only: {{"beats": [{nb} items: {{"narration": "what the narrator says, 3 or 4 full sentences, 50 to 65 words, flowing on from the last beat; characters may speak in short quotes", "visual": "the picture: place, time of day, which characters and what they do; no text", "move": "one short sentence of gentle movement for this picture"}}]}}""", 3000)
+          got = (part or {}).get('beats') or []
+          if len(got) >= nb: break
         for b in got[:nb]:
             if len(str(b.get('narration', '')).split()) >= 20 and b.get('visual'):
                 beats.append({'narration': str(b['narration']).strip(), 'visual': str(b['visual']).strip(), 'move': str(b.get('move', '')).strip(), 'chapter': ci})
