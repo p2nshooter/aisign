@@ -11,7 +11,7 @@ const THEMES = [
 export default {
   // Long films, about 10 minutes (owner, 23 Dec 2026): one continuous narration, smooth camera moves, a few short
   // moving clips, one theme per film.
-  long: true, minutes: 10, clips: 6,
+  long: true, minutes: 10, clips: 12, seriesParts: 6,
   themes: ['friendship', 'honesty', 'sharing', 'courage', 'patience', 'saying sorry', 'helping others', 'gratitude', 'kindness to animals', 'trying again after a mistake', 'caring for nature', 'listening to parents'],
   longBrief: (src) => `A gentle narrated cartoon film for children aged 3 to 8 starring Pip and Tala, with a story about ${src.topic}. The narrator tells the story; Pip and Tala sometimes speak in short quotes. End with the kind lesson said in one sentence.`,
   // Animated cartoon episodes (owner approved the Pip and Tala sample on 22 Dec 2026). Original recurring characters.
