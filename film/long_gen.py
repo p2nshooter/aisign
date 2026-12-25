@@ -6,7 +6,8 @@
 #   from the beat before, and says what moves in each clip
 # Voice, the camera moves themselves, music and assembly are done on the GitHub runner.
 # Output: /kaggle/working/out/<id>/plan.json, b<i>.png (one picture per beat), c<i>.mp4 (a few short moving clips)
-import base64, json, re, subprocess, sys, time, gc, random, traceback
+import base64, json, os, re, subprocess, sys, time, gc, random, traceback
+os.environ.setdefault('PYTORCH_CUDA_ALLOC_CONF', 'expandable_segments:True')  # less memory lost to fragmentation
 from pathlib import Path
 T0 = time.time()
 def log(*a): print(f'[{int(time.time()-T0):5d}s]', *a, flush=True)
@@ -184,19 +185,25 @@ try:
         v = LTXImageToVideoPipeline.from_pretrained('Lightricks/LTX-Video', text_encoder=None, tokenizer=None, torch_dtype=torch.float16).to(f'cuda:{g}')
         try: v.vae.enable_tiling()
         except Exception: pass
+        try: v.vae.use_framewise_decoding = True   # decode a few frames at a time: the full clip at once ran out of memory
+        except Exception: pass
         v.set_progress_bar_config(disable=True); vids.append(v)
     def clipwork(g):
         for t, (d, i, pr) in enumerate(clipjobs):
             if t % len(vids) != g: continue
             if time.time() > DEADLINE: log('clip time budget reached'); return
-            try:
-                pe, pm, ne, nm = (x.to(f'cuda:{g}') for x in embs[t])
-                img = Image.open(d / f'b{i}.png').convert('RGB').resize((CW, CH), Image.LANCZOS)
-                fr = vids[g](image=img, prompt_embeds=pe, prompt_attention_mask=pm, negative_prompt_embeds=ne, negative_prompt_attention_mask=nm,
-                             width=CW, height=CH, num_frames=CF, frame_rate=25, num_inference_steps=36, guidance_scale=3.0,
-                             generator=torch.Generator(f'cuda:{g}').manual_seed(11 + i)).frames[0]
-                save(fr, d / f'c{i}.mp4')
-            except Exception: traceback.print_exc()
+            pe, pm, ne, nm = (x.to(f'cuda:{g}') for x in embs[t])
+            img = Image.open(d / f'b{i}.png').convert('RGB').resize((CW, CH), Image.LANCZOS)
+            for nf in (CF, 65):   # out of memory: try once more with a shorter clip (about 2.6 s)
+                try:
+                    fr = vids[g](image=img, prompt_embeds=pe, prompt_attention_mask=pm, negative_prompt_embeds=ne, negative_prompt_attention_mask=nm,
+                                 width=CW, height=CH, num_frames=nf, frame_rate=25, num_inference_steps=36, guidance_scale=3.0,
+                                 generator=torch.Generator(f'cuda:{g}').manual_seed(11 + i)).frames[0]
+                    save(fr, d / f'c{i}.mp4'); break
+                except torch.cuda.OutOfMemoryError:
+                    log(f'clip {i}: out of memory with {nf} frames'); gc.collect(); torch.cuda.empty_cache()
+                except Exception: traceback.print_exc(); break
+            torch.cuda.empty_cache()
     th = [threading.Thread(target=clipwork, args=(g,)) for g in range(len(vids))]; [x.start() for x in th]; [x.join() for x in th]
 except Exception:
     traceback.print_exc()
