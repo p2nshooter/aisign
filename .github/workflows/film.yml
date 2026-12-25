@@ -5,8 +5,11 @@ name: Film engine
 # (this repository's own KAGGLE_API_TOKEN). No database: R2 bucket aisign-film holds only checkpoints and a small job log. A stopped film continues the next run.
 on:
   schedule:
+    - cron: "15 2 * * *"
+    - cron: "15 5 * * *"
     - cron: "15 8 * * *"
     - cron: "20 12 * * *"
+    - cron: "15 16 * * *"
     - cron: "53 19 * * *"
   workflow_dispatch:
     inputs:
@@ -20,8 +23,8 @@ on:
         description: "private, unlisted or public"
         default: "public"
       episodes:
-        description: "Episodes allowed today (1 normally; more for a test)"
-        default: "1"
+        description: "Films allowed today (2 normally; more for a test)"
+        default: "2"
   push:
     branches: [claude/film-anak, claude/film-kartun]
     paths:
@@ -57,7 +60,7 @@ jobs:
       SCENES: ${{ inputs.scenes || '16' }}
       PRIVACY: ${{ inputs.privacy || 'public' }}
       YT_DAILY_UPLOADS: "6"
-      EPISODES_PER_DAY: ${{ inputs.episodes || '1' }}
+      EPISODES_PER_DAY: ${{ inputs.episodes || '2' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
