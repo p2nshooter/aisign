@@ -198,13 +198,14 @@ export default {
       return oauthCallback(env, m[1], url);
     }
     // Dipanggil server Meta bila izin Threads dicabut atau pemilik akun meminta datanya dihapus (signed_request diperiksa)
-    if (method === 'POST' && (p === '/oauth/threads/uninstall' || p === '/oauth/threads/hapus')) {
+    // /oauth/threads/delete = nama lain /oauth/threads/hapus (alamat yang sempat diberikan ke pemilik, 28 Des 2026)
+    if (method === 'POST' && (p === '/oauth/threads/uninstall' || p === '/oauth/threads/hapus' || p === '/oauth/threads/delete')) {
       const form = await request.formData().catch(() => null);
       if (!(await Threads.periksaPermintaan(env, form?.get('signed_request')))) return json({ error: 'signed_request' }, 400);
       const kode = await Threads.cabut(env);
-      return json(p.endsWith('hapus') ? { url: `${url.origin}/oauth/threads/hapus?kode=${kode}`, confirmation_code: kode } : { ok: true });
+      return json(p !== '/oauth/threads/uninstall' ? { url: `${url.origin}/oauth/threads/hapus?kode=${kode}`, confirmation_code: kode } : { ok: true });
     }
-    if (p === '/oauth/threads/hapus') {
+    if (p === '/oauth/threads/hapus' || p === '/oauth/threads/delete') {
       const c = await Threads.catatanHapus(env, url.searchParams.get('kode') ?? '');
       return html(halamanPesan(c ? `Data sambungan Threads sudah dihapus pada ${c.at.slice(0, 10)}.` : 'Untuk menghapus data sambungan Threads, cabut izin aplikasi ini di pengaturan akun Threads Anda (Izin situs web); datanya langsung dihapus.'));
     }
