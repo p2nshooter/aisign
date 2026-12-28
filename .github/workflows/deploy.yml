@@ -63,23 +63,14 @@ jobs:
       - name: Deploy
         working-directory: web
         run: set -o pipefail; npx --yes wrangler@4 deploy 2>&1 | grep -vi telemetry
-      - name: Admin sign-in secrets (values never printed)
+      - name: Secrets for the Worker (values never printed)
+        # Pemilik, 28 Des 2026: kunci ditempel sendiri di secret GitHub Actions repository ini, per situs (akhiran nama = kode situs
+        # di web/src/bisnis.js). Yang kosong dilewati; secret Worker yang sudah terpasang tidak dihapus. Tambah atau ganti secret →
+        # jalankan ulang workflow ini. Uji web/test menjaga daftar ini sama dengan yang ditampilkan portal.
         working-directory: web
         env:
-          A_EMAIL: ${{ secrets.AISIGN_ADMIN_EMAIL }}
-          A_SANDI: ${{ secrets.AISIGN_ADMIN_PASSWORD }}
-        run: |
-          if [ -z "$A_EMAIL" ] || [ -z "$A_SANDI" ]; then
-            echo "::warning::AISIGN_ADMIN_EMAIL / AISIGN_ADMIN_PASSWORD belum ada di repository aisign: sign-in masih lewat api.ulyah.com"
-            exit 0
-          fi
-          printf '%s' "$A_EMAIL" | npx --yes wrangler@4 secret put ADMIN_EMAIL > /dev/null 2>&1 && echo "ADMIN_EMAIL: terpasang" || { echo "::error::ADMIN_EMAIL gagal dipasang"; exit 1; }
-          printf '%s' "$A_SANDI" | npx --yes wrangler@4 secret put ADMIN_PASSWORD > /dev/null 2>&1 && echo "ADMIN_PASSWORD: terpasang" || { echo "::error::ADMIN_PASSWORD gagal dipasang"; exit 1; }
-      - name: Meta secrets (Threads, Instagram, Facebook Page; values never printed)
-        # Pemilik, 28 Des 2026: kunci Meta ditempel sendiri di secret GitHub Actions repository ini. Yang kosong dilewati
-        # (secret Worker yang sudah terpasang tidak dihapus); isi secret lalu jalankan ulang workflow ini untuk memasangnya.
-        working-directory: web
-        env:
+          ADMIN_EMAIL: ${{ secrets.AISIGN_ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.AISIGN_ADMIN_PASSWORD }}
           THREADS_APP_ID: ${{ secrets.THREADS_APP_ID }}
           THREADS_APP_SECRET: ${{ secrets.THREADS_APP_SECRET }}
           INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
@@ -88,18 +79,33 @@ jobs:
           INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
           FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
           FACEBOOK_APP_SECRET: ${{ secrets.FACEBOOK_APP_SECRET }}
-          FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
           FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
+          AYRSHARE_API_KEY: ${{ secrets.AYRSHARE_API_KEY }}
+          PINTEREST_APP_ID_AXTO_IO: ${{ secrets.PINTEREST_APP_ID_AXTO_IO }}
+          PINTEREST_APP_SECRET_AXTO_IO: ${{ secrets.PINTEREST_APP_SECRET_AXTO_IO }}
+          PINTEREST_APP_ID_RUBIY: ${{ secrets.PINTEREST_APP_ID_RUBIY }}
+          PINTEREST_APP_SECRET_RUBIY: ${{ secrets.PINTEREST_APP_SECRET_RUBIY }}
+          PINTEREST_APP_ID_LUAJA: ${{ secrets.PINTEREST_APP_ID_LUAJA }}
+          PINTEREST_APP_SECRET_LUAJA: ${{ secrets.PINTEREST_APP_SECRET_LUAJA }}
+          LINKEDIN_CLIENT_ID_AXTO: ${{ secrets.LINKEDIN_CLIENT_ID_AXTO }}
+          LINKEDIN_SECRET_ID_AXTO: ${{ secrets.LINKEDIN_SECRET_ID_AXTO }}
+          LINKEDIN_CLIENT_ID_XAA: ${{ secrets.LINKEDIN_CLIENT_ID_XAA }}
+          LINKEDIN_SECRET_ID_XAA: ${{ secrets.LINKEDIN_SECRET_ID_XAA }}
         run: |
-          for n in THREADS_APP_ID THREADS_APP_SECRET INSTAGRAM_APP_ID INSTAGRAM_APP_SECRET INSTAGRAM_ACCESS_TOKEN INSTAGRAM_USER_ID FACEBOOK_APP_ID FACEBOOK_APP_SECRET FACEBOOK_PAGE_ID FACEBOOK_PAGE_ACCESS_TOKEN; do
-            if [ -z "${!n}" ]; then echo "$n: belum ada (dilewati)"; continue; fi
-            printf '%s' "${!n}" | npx --yes wrangler@4 secret put "$n" > /dev/null 2>&1 && echo "$n: terpasang" || echo "::warning::$n gagal dipasang"
-          done
+          set -o pipefail
+          NAMA="ADMIN_EMAIL ADMIN_PASSWORD THREADS_APP_ID THREADS_APP_SECRET INSTAGRAM_APP_ID INSTAGRAM_APP_SECRET INSTAGRAM_ACCESS_TOKEN INSTAGRAM_USER_ID FACEBOOK_APP_ID FACEBOOK_APP_SECRET FACEBOOK_PAGE_ACCESS_TOKEN AYRSHARE_API_KEY PINTEREST_APP_ID_AXTO_IO PINTEREST_APP_SECRET_AXTO_IO PINTEREST_APP_ID_RUBIY PINTEREST_APP_SECRET_RUBIY PINTEREST_APP_ID_LUAJA PINTEREST_APP_SECRET_LUAJA LINKEDIN_CLIENT_ID_AXTO LINKEDIN_SECRET_ID_AXTO LINKEDIN_CLIENT_ID_XAA LINKEDIN_SECRET_ID_XAA"
+          NAMA="$NAMA" node -e '
+            const isi = {}; for (const n of process.env.NAMA.split(" ")) { const v = (process.env[n] || "").trim(); if (v) isi[n] = v; else console.error(`${n}: belum ada (dilewati)`); }
+            console.error(`dipasang: ${Object.keys(isi).join(", ")}`); process.stdout.write(JSON.stringify(isi));' \
+            | npx --yes wrangler@4 secret bulk > /tmp/bulk.txt 2>&1 || { echo "::error::secret gagal dipasang"; grep -iE "error|code" /tmp/bulk.txt | cut -c1-200 | head -5; exit 1; }
+          grep -E "successfully (created|uploaded)" /tmp/bulk.txt | tail -1
+          rm -f /tmp/bulk.txt
+          [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ] || echo "::warning::AISIGN_ADMIN_EMAIL / AISIGN_ADMIN_PASSWORD belum ada: masuk masih lewat api.ulyah.com"
       - name: Smoke test
         run: |
           sleep 15
           fail=0
-          for p in / /masuk /robots.txt; do
+          for p in / /masuk /robots.txt /aset/aisign.css /aset/portal.js /aset/schibsted-grotesk.woff2; do
             for t in 1 2 3 4 5 6; do c=$(curl -s -o /dev/null -w '%{http_code}' "https://aisign.my.id$p"); [ "$c" = 200 ] && break; sleep 10; done
             echo "$c $p"; [ "$c" = 200 ] || fail=1
           done
@@ -109,15 +115,6 @@ jobs:
           echo "$m" | grep -q '"email"' || { echo "::error::sign-in backend did not answer as expected"; fail=1; }
           # 2FA key: present or not (date only, never the key)
           o=$(curl -s -H "X-Auth-Email: $CLOUDFLARE_EMAIL" -H "X-Auth-Key: $CLOUDFLARE_API_KEY" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/aisign-data/objects/private/aisign-2fa.json")
-          # LinkedIn: app and connection — present or not, never the values
-          for k in private/social-credentials.json private/oauth/linkedin.json; do
-            c=$(curl -s -o /tmp/obj -w '%{http_code}' -H "X-Auth-Email: $CLOUDFLARE_EMAIL" -H "X-Auth-Key: $CLOUDFLARE_API_KEY" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/aisign-data/objects/$k")
-            case "$k" in
-              *social-credentials*) jq -e '.linkedin.apps.AXTO.client_id' /tmp/obj > /dev/null 2>&1 && echo "LinkedIn app: ada" || echo "LinkedIn app: belum ada" ;;
-              *oauth/linkedin*) [ "$c" = 200 ] && echo "LinkedIn connection: ada, until $(jq -r '(.expires_at // 0) / 1000 | todate' /tmp/obj 2>/dev/null)" || echo "LinkedIn connection: belum ada" ;;
-            esac
-          done
-          rm -f /tmp/obj
           if echo "$o" | jq -e .totp > /dev/null 2>&1; then echo "2FA key: ada, dipasang $(echo "$o" | jq -r '.at // "tanggal tidak tercatat"')"; else echo "2FA key: belum ada (login pertama akan menampilkan QR baru)"; fi
           c=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://aisign.my.id/api/impor -H 'content-type: application/json' --data '{}')
           echo "$c /api/impor without a token (401 expected)"; [ "$c" = 401 ] || fail=1

@@ -1,120 +1,121 @@
 /**
- * Adaptor Instagram untuk pusat autopost (pemilik, 28 Des 2026: aplikasi Meta „aisign“, akun @flagship_2026 sudah menerima
- * undangan penguji).
+ * Adaptor Instagram untuk pusat autopost (pemilik, 28 Des 2026: aplikasi Meta „aisign“).
  *
- *   aplikasi   secret INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET (atau R2 social-credentials → instagram.app_id / app_secret)
- *   token      secret INSTAGRAM_ACCESS_TOKEN (token dari langkah 2 penyiapan API Instagram), atau sambungan lewat
- *              /oauth/instagram/callback; disalin ke R2 private/oauth/instagram.json supaya bisa diperbarui otomatis
- *   akun       INSTAGRAM_USER_ID bila diisi; bila kosong dicari dari tokennya
- *   posting    Instagram tidak menerima posting teks saja: setiap konten wajib punya gambar https.
- *              Batas Meta: 50 posting lewat API per akun per 24 jam (content_publishing_limit).
- *
- * Token Instagram Login (diawali „IG“) memakai graph.instagram.com dan diperbarui otomatis sebelum 60 harinya habis.
- * Token Facebook Login (akun Instagram yang terhubung ke Halaman) memakai graph.facebook.com.
+ *   token      secret INSTAGRAM_ACCESS_TOKEN. Token „System User“ (diawali EAA) tidak kedaluwarsa dan menjangkau setiap akun
+ *              Instagram yang ditugaskan kepadanya di Meta Business; token Instagram Login (diawali IG) satu akun, 60 hari,
+ *              diperbarui otomatis.
+ *   akun       setiap situs memakai satu akun: pilihan di portal (`org` = ID akun), atau `ig` di bisnis.js. Daftar akunnya
+ *              diperbarui cron dan disimpan di R2 private/oauth/instagram.json.
+ *   posting    Instagram tidak menerima posting teks saja: setiap konten wajib punya gambar JPEG https.
+ *              Batas Meta: 100 posting lewat API per akun per 24 jam (content_publishing_limit).
  */
-import { baca, tulis, isi, kredensial, sha256, jawaban as jwb, GalatMeta, tidur, susun, periksaSigned } from './meta.js';
+import { aplikasi, baca, tulis, isi, sha256, Galat, susun, tidur } from './kunci.js';
+import { jawaban as jwb, periksaSigned, tungguSiap, GRAPH_FB } from './meta.js';
 
-const V = 'v21.0';
-const TOKEN = 'private/oauth/instagram.json';
+const GRAPH_IG = 'https://graph.instagram.com/v26.0';
+const SIMPAN = 'private/oauth/instagram.json';
 const HARI = 86_400_000;
+const CEK_AKUN_MS = 6 * 3_600_000;
 const jawaban = (r, tahap, pasti) => jwb('Instagram', r, tahap, pasti);
-const host = (tok) => (String(tok).startsWith('IG') ? 'https://graph.instagram.com' : 'https://graph.facebook.com');
+const host = (tok) => (String(tok).startsWith('IG') ? GRAPH_IG : GRAPH_FB);
 
-export async function aplikasi(env) {
-  const k = await kredensial(env);
-  return { id: isi(env.INSTAGRAM_APP_ID) || isi(k.instagram?.app_id), secret: isi(env.INSTAGRAM_APP_SECRET) || isi(k.instagram?.app_secret) };
-}
-
-/** Token yang dipakai: token secret yang baru ditempel menang atas salinan lama; sambungan OAuth menang atas secret yang sama. */
+/** Token yang dipakai: token secret yang baru ditempel menang atas salinan lama; sambungan lewat tombol tidak ditimpa secret yang sama. */
 async function token(env, simpan = false, now = Date.now()) {
-  const tok = await baca(env.STORE, TOKEN);
+  const tok = await baca(env.STORE, SIMPAN);
   const e = isi(env.INSTAGRAM_ACCESS_TOKEN);
   if (!e) return tok;
   const asal = await sha256(e);
   if (tok?.access_token && (!tok.asal_secret || tok.asal_secret === asal)) return tok;
   const baru = { access_token: e, asal_secret: asal, expires_at: null, at: new Date(now).toISOString() };
-  if (simpan) await tulis(env.STORE, TOKEN, baru);
+  if (simpan) await tulis(env.STORE, SIMPAN, baru);
   return baru;
 }
 
-export async function keadaan(env) {
-  const [tok, app] = [await token(env), await aplikasi(env)];
-  return { aplikasi: Boolean(app.id && app.secret) || Boolean(isi(env.INSTAGRAM_ACCESS_TOKEN)), oauth: Boolean(app.id && app.secret), tersambung: Boolean(tok?.access_token), expires_at: tok?.expires_at ?? null, perbarui: String(tok?.access_token ?? '').startsWith('IG'), sumber: tok?.asal_secret ? 'secret' : tok ? 'oauth' : null };
+/** Akun Instagram yang bisa dijangkau token itu: [{ id, nama }]. */
+export async function daftarAkun(at, f = fetch) {
+  if (at.startsWith('IG')) {
+    const me = await jawaban(await f(`${GRAPH_IG}/me?${new URLSearchParams({ fields: 'user_id,username', access_token: at })}`), 'akun');
+    return me.user_id ? [{ id: String(me.user_id), nama: `@${me.username ?? ''}` }] : [];
+  }
+  const ambil = (jalur, q) => f(`${GRAPH_FB}/${jalur}?${new URLSearchParams({ ...q, access_token: at })}`).then((r) => r.json()).catch(() => ({}));
+  const [s, h] = await Promise.all([ambil('me', { fields: 'assigned_instagram_accounts{id,username}' }), ambil('me/accounts', { fields: 'instagram_business_account{id,username}', limit: '100' })]);
+  const semua = [...(s.assigned_instagram_accounts?.data ?? []), ...(h.data ?? []).map((x) => x.instagram_business_account).filter(Boolean)];
+  return [...new Map(semua.map((x) => [String(x.id), { id: String(x.id), nama: `@${x.username ?? ''}` }])).values()];
 }
-export async function masalah(env, _kanalCfg, now = Date.now()) {
+/** Akun situs ini di antara akun yang terjangkau: pilihan portal, akun bawaan di bisnis.js, atau satu-satunya akun. */
+export function akunSitus(b, kc, daftar = []) {
+  const ig = String(b.ig ?? '').toLowerCase();
+  return daftar.find((x) => kc?.org && x.id === String(kc.org)) ?? (kc?.org ? null : (ig ? daftar.find((x) => x.nama.toLowerCase() === ig) : null)) ?? null;
+}
+
+export async function keadaan(env, b, kc) {
   const tok = await token(env);
-  if (!tok?.access_token) return 'Isi secret INSTAGRAM_ACCESS_TOKEN di repository aisign, atau sambungkan Instagram.';
-  if (tok.expires_at && tok.expires_at <= now) return 'Token Instagram sudah habis — buat token baru atau sambungkan lagi.';
+  const pilihan = tok?.akun ?? [];
+  const a = akunSitus(b, kc, pilihan);
+  return { aplikasi: Boolean(tok?.access_token), tersambung: Boolean(tok?.access_token && a), expires_at: tok?.expires_at ?? null, perbarui: true, akun: a?.nama ?? '', pilihan, catatan: tok?.access_token && !a ? (pilihan.length ? 'Pilih akun Instagram untuk situs ini.' : 'Daftar akun sedang dibaca; muat ulang sebentar lagi.') : '' };
+}
+export async function masalah(env, b, kc, now = Date.now()) {
+  const tok = await token(env);
+  if (!tok?.access_token) return 'Secret INSTAGRAM_ACCESS_TOKEN belum ada.';
+  if (tok.expires_at && tok.expires_at <= now) return 'Token Instagram sudah habis — buat token baru.';
+  if (!akunSitus(b, kc, tok.akun)) return 'Pilih akun Instagram untuk situs ini.';
   return null;
 }
 
-/** Token pendek dari OAuth Instagram → token panjang 60 hari. */
-export async function tukarPanjang(env, tok, f = fetch, now = Date.now()) {
-  const { secret } = await aplikasi(env);
-  const j = await jawaban(await f(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: secret, access_token: tok.access_token })}`), 'token panjang');
-  if (!j.access_token) throw new GalatMeta('Instagram tidak memberi token panjang.');
-  return { ...tok, access_token: j.access_token, expires_at: now + Number(j.expires_in || 5_184_000) * 1000, at: new Date(now).toISOString() };
-}
-
-/** Setiap cron: salin token secret yang baru ke R2, lalu perbarui token Instagram Login yang umurnya lewat 30 hari. */
-export async function rawatToken(env, f = fetch, now = Date.now()) {
-  const tok = await token(env, true, now);
+/** Setiap cron: salin token secret yang baru, baca daftar akunnya, dan perbarui token Instagram Login yang umurnya lewat 30 hari. */
+export async function rawatToken(env, _b, f = fetch, now = Date.now()) {
+  let tok = await token(env, true, now);
   if (!tok?.access_token) return 'tidak_tersambung';
   if (tok.expires_at && tok.expires_at <= now) return 'perlu_sambung_ulang';
-  if (!tok.access_token.startsWith('IG') || now - Date.parse(tok.at || 0) < 30 * HARI) return 'ok';
+  let hasil = 'ok';
   try {
-    const j = await jawaban(await f(`https://graph.instagram.com/refresh_access_token?${new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: tok.access_token })}`), 'perbarui token');
-    if (!j.access_token) return 'gagal_diperbarui';
-    await tulis(env.STORE, TOKEN, { ...tok, access_token: j.access_token, expires_at: now + Number(j.expires_in || 5_184_000) * 1000, at: new Date(now).toISOString() });
-    return 'diperbarui';
+    if (tok.access_token.startsWith('IG') && now - Date.parse(tok.at || 0) >= 30 * HARI) {
+      const j = await jawaban(await f(`https://graph.instagram.com/refresh_access_token?${new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: tok.access_token })}`), 'perbarui token');
+      tok = { ...tok, access_token: j.access_token, expires_at: now + Number(j.expires_in || 5_184_000) * 1000, at: new Date(now).toISOString() };
+      await tulis(env.STORE, SIMPAN, tok);
+      hasil = 'diperbarui';
+    }
+    if (!tok.akun?.length || now - Date.parse(tok.cek_akun || 0) >= CEK_AKUN_MS) {
+      const akun = await daftarAkun(tok.access_token, f);
+      if (akun.length) await tulis(env.STORE, SIMPAN, { ...tok, akun, cek_akun: new Date(now).toISOString() });
+    }
   } catch { return 'gagal_diperbarui'; }
+  return hasil;
 }
 
-/** ID akun Instagram profesional: dari secret, dari catatan, atau ditanyakan ke Meta lalu dicatat. */
-async function akun(env, tok, f) {
-  if (isi(env.INSTAGRAM_USER_ID)) return isi(env.INSTAGRAM_USER_ID);
-  if (tok.ig_id) return tok.ig_id;
-  const at = tok.access_token;
-  let id = '';
-  if (at.startsWith('IG')) {
-    id = String((await jawaban(await f(`https://graph.instagram.com/${V}/me?${new URLSearchParams({ fields: 'user_id,username', access_token: at })}`), 'akun')).user_id ?? '');
-  } else {
-    const me = await f(`https://graph.facebook.com/${V}/me?${new URLSearchParams({ fields: 'instagram_business_account', access_token: at })}`).then((r) => r.json()).catch(() => ({}));
-    id = me.instagram_business_account?.id ?? '';
-    if (!id) {
-      const hal = await jawaban(await f(`https://graph.facebook.com/${V}/me/accounts?${new URLSearchParams({ fields: 'instagram_business_account', access_token: at })}`), 'halaman');
-      id = (hal.data ?? []).map((p) => p.instagram_business_account?.id).find(Boolean) ?? '';
-    }
-  }
-  if (!id) throw new GalatMeta('Akun Instagram profesional tidak ditemukan dari token ini — isi secret INSTAGRAM_USER_ID.');
-  await tulis(env.STORE, TOKEN, { ...tok, ig_id: id });
-  return id;
+/** Token pendek dari tombol Sambungkan Instagram → token panjang 60 hari. */
+export async function tukarPanjang(env, b, tok, f = fetch, now = Date.now()) {
+  const { secret } = await aplikasi(env, 'instagram', b);
+  const j = await jawaban(await f(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: secret, access_token: tok.access_token })}`), 'token panjang');
+  const baru = { access_token: j.access_token, user_id: tok.user_id ?? null, expires_at: now + Number(j.expires_in || 5_184_000) * 1000, at: new Date(now).toISOString() };
+  return { ...baru, akun: await daftarAkun(baru.access_token, f).catch(() => []), cek_akun: baru.at };
 }
+export const simpanSambungan = (env, tok) => tulis(env.STORE, SIMPAN, tok);
 
 /** Kirim satu konten: buat wadah gambar, tunggu siap, terbitkan. Keterangan paling panjang 2.200 karakter dan 30 tagar. */
-export async function kirim(env, _kanalCfg, item, f = fetch, tunggu = tidur) {
-  if (!/^https:\/\//.test(item.gambar || '')) throw new GalatMeta('Instagram butuh gambar (https) — konten teks saja tidak bisa diposting ke Instagram.');
+export async function kirim(env, b, kc, item, f = fetch, tunggu = tidur) {
+  if (!/^https:\/\//.test(item.gambar || '')) throw new Galat('Instagram butuh gambar (https) — konten teks saja tidak bisa diposting ke Instagram.');
   const tok = await token(env, true);
   const at = tok.access_token;
   const H = host(at);
-  const id = await akun(env, tok, f);
-  const body = new URLSearchParams({ image_url: item.gambar, caption: susun(item, 2200, 30), access_token: at, ...(item.alt ? { alt_text: String(item.alt).slice(0, 1000) } : {}) });
-  const wadah = await jawaban(await f(`${H}/${V}/${id}/media`, { method: 'POST', body }), 'wadah');
-  for (let i = 0; i < 8; i += 1) {
-    await tunggu(5000);
-    const s = await jawaban(await f(`${H}/${V}/${wadah.id}?${new URLSearchParams({ fields: 'status_code', access_token: at })}`), 'status');
-    if (s.status_code === 'FINISHED') break;
-    if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw new GalatMeta(`Instagram menolak gambar (${s.status_code}).`);
-  }
+  const a = akunSitus(b, kc, tok.akun?.length ? tok.akun : await daftarAkun(at, f));
+  if (!a) throw new Galat('Pilih akun Instagram untuk situs ini di portal.');
+  const body = new URLSearchParams({ image_url: item.gambar, caption: susun(item, 2200, 5), access_token: at, ...(item.alt ? { alt_text: String(item.alt).slice(0, 1000) } : {}) });
+  const wadah = await jawaban(await f(`${H}/${a.id}/media`, { method: 'POST', body }), 'wadah');
+  await tungguSiap(async () => {
+    const s = await jawaban(await f(`${H}/${wadah.id}?${new URLSearchParams({ fields: 'status_code,status', access_token: at })}`), 'status');
+    if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw new Galat(`Instagram menolak gambar: ${String(s.status || s.status_code).slice(0, 200)}`);
+    return s.status_code === 'FINISHED';
+  }, tunggu);
   let r;
-  try { r = await f(`${H}/${V}/${id}/media_publish`, { method: 'POST', body: new URLSearchParams({ creation_id: wadah.id, access_token: at }) }); } catch {
-    throw new GalatMeta('Instagram tidak menjawab saat menerbitkan — periksa akunnya sebelum memposting lagi.', false);
+  try { r = await f(`${H}/${a.id}/media_publish`, { method: 'POST', body: new URLSearchParams({ creation_id: wadah.id, access_token: at }) }); } catch {
+    throw new Galat('Instagram tidak menjawab saat menerbitkan — periksa akunnya sebelum memposting lagi.', false);
   }
   const { id: pid } = await jawaban(r, 'terbit', false);
-  const l = await f(`${H}/${V}/${pid}?${new URLSearchParams({ fields: 'permalink', access_token: at })}`).then((x) => x.json()).catch(() => ({}));
+  const l = await f(`${H}/${pid}?${new URLSearchParams({ fields: 'permalink', access_token: at })}`).then((x) => x.json()).catch(() => ({}));
   return { urn: String(pid), url: l.permalink ?? '' };
 }
 
 /** Pencabutan izin / permintaan hapus data dari Meta: signed_request diperiksa dengan secret aplikasi Instagram, lalu salinan token dihapus. */
-export async function periksaPermintaan(env, signed) { return periksaSigned((await aplikasi(env)).secret, signed); }
-export async function cabut(env) { await env.STORE.delete(TOKEN); }
+export async function periksaPermintaan(env, signed) { return periksaSigned((await aplikasi(env, 'instagram', { id: '', kode: '' })).secret, signed); }
+export async function cabut(env) { await env.STORE.delete(SIMPAN); }

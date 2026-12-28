@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import app, { totpOk, masuk, kembaliSah, halamanMasuk, halamanPortal } from '../src/index.js';
 
 function r2() {
@@ -8,6 +10,15 @@ function r2() {
 }
 // RFC 6238 lampiran B: kunci ASCII "12345678901234567890", T=59 → 94287082 (6 angka terakhir 287082)
 const RFC = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+
+/** Kode TOTP saat ini dari sebuah kunci base32, dihitung terpisah dari kode Worker. */
+function kodeKini(b32) {
+  const bits = [...b32].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const kunci = Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2)));
+  const langkah = Buffer.alloc(8); langkah.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const h = createHmac('sha1', kunci).update(langkah).digest();
+  return String((h.readUInt32BE(h[19] & 0xf) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
 
 test('TOTP sesuai vektor RFC 6238; kode salah ditolak', async () => {
   assert.equal(await totpOk(RFC, '287082', 59_000), true);
@@ -63,12 +74,27 @@ test('OAuth: kembali hanya ke situs pemilik; state palsu ditolak', async () => {
   assert.equal([...env.STORE.m.keys()].some((k) => k.startsWith('private/oauth/')), false);
 });
 
-test('halaman: tanpa kata koin, tanpa kunci; animasi menghormati prefers-reduced-motion', () => {
-  for (const h of [halamanMasuk(), halamanPortal()]) {
+test('halaman: tanpa kata koin, tanpa kunci, tanpa skrip di dalam halaman; gerak menghormati prefers-reduced-motion', () => {
+  const aset = (n) => readFileSync(new URL(`../public/aset/${n}`, import.meta.url), 'utf8');
+  for (const h of [halamanMasuk(), halamanPortal(), aset('masuk.js'), aset('portal.js')]) {
     assert.ok(!/\b(coin|koin|staking|airdrop)\b/i.test(h));
     assert.ok(!/consumer_secret|access_token_secret|app_secret/.test(h));
-    assert.match(h, /prefers-reduced-motion/);
   }
+  for (const h of [halamanMasuk(), halamanPortal()]) {
+    assert.ok(!/<script(?![^>]*\bsrc=)/.test(h));
+    for (const [, u] of h.matchAll(/(?:href|src)="\/aset\/([^"]+)"/g)) assert.ok(existsSync(new URL(`../public/aset/${u}`, import.meta.url)), u);
+  }
+  assert.match(aset('aisign.css'), /prefers-reduced-motion/);
+});
+
+test('halaman masuk ditutup 15 menit setelah delapan kali gagal dari alamat yang sama', async () => {
+  const env = { STORE: r2(), ADMIN_EMAIL: 'admin@contoh.id', ADMIN_PASSWORD: 'rahasia-uji' };
+  env.STORE.m.set('private/aisign-2fa.json', JSON.stringify({ totp: RFC }));
+  const coba = (ip) => app.fetch(new Request('https://aisign.my.id/api/masuk', { method: 'POST', headers: { 'cf-connecting-ip': ip }, body: JSON.stringify({ email: 'admin@contoh.id', password: 'salah', code: '000000' }) }), env);
+  for (let i = 0; i < 8; i += 1) assert.equal((await coba('192.0.2.1')).status, 401);
+  assert.equal((await coba('192.0.2.1')).status, 429);
+  assert.equal((await coba('192.0.2.2')).status, 401);
+  assert.ok(![...env.STORE.m.keys()].join().includes('192.0.2'));
 });
 
 test('first sign-in in a new account: 2FA key is set up only after the password, and only with a valid code', async () => {
@@ -88,7 +114,7 @@ test('first sign-in in a new account: 2FA key is set up only after the password,
   assert.match(daftar.secret, /^[A-Z2-7]{32}$/);
   assert.ok(!store.has('private/aisign-2fa.json'));
   // a code from the shown key activates it
-  const code = await (async () => { for (let c = 0; c < 1e6; c += 1) { const s = String(c).padStart(6, '0'); if (await mod.totpOk(daftar.secret, s)) return s; } })();
+  const code = kodeKini(daftar.secret);
   const cookie = await mod.masuk(env, { email: 'a@b.c', password: 'x', code }, okPw);
   assert.match(cookie, /aisign_s=/);
   assert.ok(store.has('private/aisign-2fa.json'));
@@ -115,7 +141,7 @@ test('first sign-in with the 2FA box left empty shows the new key; with a key in
   let daftar;
   try { await mod.masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code: '' }); } catch (e) { assert.equal(e.message, '2fa_daftar'); daftar = e.daftar; }
   assert.match(daftar.secret, /^[A-Z2-7]{32}$/);
-  const code = await (async () => { for (let c = 0; c < 1e6; c += 1) { const s = String(c).padStart(6, '0'); if (await mod.totpOk(daftar.secret, s)) return s; } })();
+  const code = kodeKini(daftar.secret);
   assert.match(await mod.masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code }), /aisign_s=/);
   await assert.rejects(mod.masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code: '' }), /kode_2fa/);
   await assert.rejects(mod.masuk(env, { email: 'admin@contoh.id', password: 'rahasia-uji', code: '12ab' }), /kode_2fa/);

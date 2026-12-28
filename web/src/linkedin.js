@@ -1,21 +1,18 @@
 /**
  * Adaptor LinkedIn untuk pusat autopost (dipindah dari guardian-ai, 28 Des 2026).
  *
- *   aplikasi   private/social-credentials.json → linkedin.apps.AXTO (Client ID & Secret; tidak pernah ke browser)
- *   sambungan  private/oauth/linkedin.json (token dari /oauth/linkedin/mulai; `sub` = profil anggota yang menyambungkan)
- *   penulis    halaman organisasi bila kanal bisnis itu punya ID halaman (izin w_organization_social), selain itu profil
+ *   aplikasi   satu aplikasi LinkedIn per situs: secret LINKEDIN_CLIENT_ID_<KODE> + LINKEDIN_SECRET_ID_<KODE> (kunci.js)
+ *   sambungan  private/oauth/linkedin/<bisnis>.json (token dari /oauth/linkedin/mulai; `sub` = profil anggota yang menyambungkan)
+ *   penulis    halaman organisasi bila kanal situs itu punya ID halaman (izin w_organization_social), selain itu profil
  *              anggota (w_member_social)
  *   token      diperbarui 7 hari sebelum habis bila LinkedIn memberi refresh token; bila tidak, portal memperingatkan
  */
+import { aplikasi, bacaToken, tulisToken } from './kunci.js';
+
 export const PERBARUI_SEBELUM_MS = 7 * 86_400_000;
 export const VERSI = '202607';
 const LI_REST = 'https://api.linkedin.com/rest';
 const LI_TOKEN = 'https://www.linkedin.com/oauth/v2/accessToken';
-const TOKEN = 'private/oauth/linkedin.json';
-const KRED = 'private/social-credentials.json';
-
-async function baca(B, key) { const o = await B.get(key); if (!o) return null; try { return JSON.parse(await o.text()); } catch { return null; } }
-const tulis = (B, key, v) => B.put(key, JSON.stringify(v), { httpMetadata: { contentType: 'application/json' } });
 
 /* ── teks (format „little text“ LinkedIn) ───────────────────────────────────────────────────────────────────────────── */
 export const lolosLittle = (s) => String(s ?? '').replace(/[\\|{}@[\]()<>#*_~]/g, (c) => `\\${c}`);
@@ -59,45 +56,33 @@ export async function buatPosting(f, token, versi, { penulis, teks, gambar, alt 
   return r.headers.get('x-restli-id') || r.headers.get('x-linkedin-id') || '';
 }
 
-/** Profil anggota yang menyambungkan LinkedIn (OpenID `sub`). */
-export async function ambilSub(f, token) {
-  const r = await f('https://api.linkedin.com/v2/userinfo', { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+/** Profil anggota yang menyambungkan LinkedIn (OpenID `sub` dan namanya untuk portal). */
+export async function lengkapi(_env, _b, tok, f = fetch) {
+  const r = await f('https://api.linkedin.com/v2/userinfo', { headers: { Authorization: `Bearer ${tok.access_token}` } }).catch(() => null);
   const j = r && r.ok ? await r.json().catch(() => ({})) : {};
-  return typeof j.sub === 'string' ? j.sub : null;
-}
-
-async function aplikasi(env) { const k = await baca(env.STORE, KRED); const a = k?.linkedin?.apps?.AXTO; return { id: a?.client_id ?? '', secret: a?.client_secret ?? '' }; }
-
-/** Simpan Client ID & Secret aplikasi LinkedIn (digabung ke kredensial yang sudah ada; nilai lain tidak disentuh). */
-export async function simpanAplikasi(env, { client_id, client_secret }) {
-  const id = String(client_id ?? '').trim().replace(/[^\w-]/g, '').slice(0, 100);
-  const secret = String(client_secret ?? '').trim().slice(0, 300);
-  if (!id || !secret) throw new Error('input');
-  const k = (await baca(env.STORE, KRED)) ?? {};
-  k.linkedin = { ...(k.linkedin ?? {}), apps: { ...(k.linkedin?.apps ?? {}), AXTO: { ...(k.linkedin?.apps?.AXTO ?? {}), client_id: id, client_secret: secret } } };
-  await tulis(env.STORE, KRED, k);
+  return { ...tok, sub: typeof j.sub === 'string' ? j.sub : null, akun: typeof j.name === 'string' ? j.name.slice(0, 80) : '' };
 }
 
 /** Keadaan sambungan untuk portal (tanpa token atau secret). */
-export async function keadaan(env) {
-  const [tok, app] = [await baca(env.STORE, TOKEN), await aplikasi(env)];
-  return { aplikasi: Boolean(app.id && app.secret), tersambung: Boolean(tok?.access_token), expires_at: tok?.expires_at ?? null, profil: Boolean(tok?.sub), perbarui: Boolean(tok?.refresh_token) };
+export async function keadaan(env, b) {
+  const [tok, app] = [await bacaToken(env, 'linkedin', b), await aplikasi(env, 'linkedin', b)];
+  return { aplikasi: Boolean(app.id && app.secret), tersambung: Boolean(tok?.access_token), expires_at: tok?.expires_at ?? null, perbarui: Boolean(tok?.refresh_token), akun: tok?.akun ?? '' };
 }
 
 /** Mengapa kanal LinkedIn belum bisa memposting (null = bisa). */
-export async function masalah(env, kanalCfg, now = Date.now()) {
-  const [tok, app] = [await baca(env.STORE, TOKEN), await aplikasi(env)];
-  if (!app.id || !app.secret) return 'Isi Client ID dan Client Secret aplikasi LinkedIn.';
-  if (!tok?.access_token) return 'Sambungkan LinkedIn dulu.';
+export async function masalah(env, b, kc, now = Date.now()) {
+  const [tok, app] = [await bacaToken(env, 'linkedin', b), await aplikasi(env, 'linkedin', b)];
+  if (!app.id || !app.secret) return 'ID dan secret aplikasi LinkedIn belum ada.';
+  if (!tok?.access_token) return 'Tekan Sambungkan LinkedIn.';
   if (tok.expires_at && tok.expires_at <= now) return 'Sambungan LinkedIn sudah habis — sambungkan lagi.';
-  if (!kanalCfg?.org && !tok.sub) return 'Sambungkan LinkedIn lagi agar profil penulisnya tercatat.';
+  if (!kc?.org && !tok.sub) return 'Sambungkan LinkedIn lagi agar profil penulisnya tercatat.';
   return null;
 }
 
-/** Kirim satu konten bisnis ke LinkedIn. `item` = { teks, tautan, tagar[], gambar (https), alt }. */
-export async function kirim(env, kanalCfg, item, f = fetch) {
-  const tok = await baca(env.STORE, TOKEN);
-  const penulis = kanalCfg?.org ? `urn:li:organization:${String(kanalCfg.org).replace(/\D/g, '')}` : `urn:li:person:${tok.sub}`;
+/** Kirim satu konten ke LinkedIn. `item` = { teks, tautan, tagar[], gambar (https), alt }. */
+export async function kirim(env, b, kc, item, f = fetch) {
+  const tok = await bacaToken(env, 'linkedin', b);
+  const penulis = kc?.org ? `urn:li:organization:${String(kc.org).replace(/\D/g, '')}` : `urn:li:person:${tok.sub}`;
   let gambar = '';
   if (item.gambar && /^https:\/\//.test(item.gambar)) {
     const img = await f(item.gambar).catch(() => null);
@@ -108,15 +93,15 @@ export async function kirim(env, kanalCfg, item, f = fetch) {
 }
 
 /** Setiap cron: perbarui token 7 hari sebelum habis bila ada refresh token. */
-export async function rawatToken(env, f = fetch, now = Date.now()) {
-  const tok = await baca(env.STORE, TOKEN);
+export async function rawatToken(env, b, f = fetch, now = Date.now()) {
+  const tok = await bacaToken(env, 'linkedin', b);
   if (!tok?.access_token || !tok.expires_at) return 'tidak_tersambung';
   if (tok.expires_at - now > PERBARUI_SEBELUM_MS) return 'ok';
   if (!tok.refresh_token) return 'perlu_sambung_ulang';
-  const app = await aplikasi(env);
+  const app = await aplikasi(env, 'linkedin', b);
   const r = await f(LI_TOKEN, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tok.refresh_token, client_id: app.id, client_secret: app.secret }) }).catch(() => null);
   const j = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || !j.access_token) return 'gagal_diperbarui';
-  await tulis(env.STORE, TOKEN, { ...tok, access_token: j.access_token, refresh_token: j.refresh_token || tok.refresh_token, expires_at: j.expires_in ? now + j.expires_in * 1000 : tok.expires_at, at: new Date(now).toISOString() });
+  await tulisToken(env, 'linkedin', b, { ...tok, access_token: j.access_token, refresh_token: j.refresh_token || tok.refresh_token, expires_at: j.expires_in ? now + j.expires_in * 1000 : tok.expires_at, at: new Date(now).toISOString() });
   return 'diperbarui';
 }

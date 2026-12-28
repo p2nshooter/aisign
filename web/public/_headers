@@ -1,0 +1,5 @@
+/aset/*
+  X-Robots-Tag: noindex
+  X-Content-Type-Options: nosniff
+/aset/schibsted-grotesk.woff2
+  Cache-Control: public, max-age=31536000, immutable

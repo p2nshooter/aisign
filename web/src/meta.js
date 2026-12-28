@@ -1,25 +1,10 @@
 /**
- * Kunci Meta (Threads, Instagram, Halaman Facebook) — pemilik, 28 Des 2026: aplikasi Meta „aisign“.
- *
- * Kunci dibaca lebih dulu dari secret Worker yang dipasang workflow deploy dari secret GitHub Actions repository aisign
- * (nama persisnya di bawah), lalu dari R2 privat (`private/social-credentials.json`) bila secret itu kosong. Nilainya tidak pernah
- * dikirim ke browser, ditulis ke log, atau disimpan di repo.
+ * Bagian bersama Meta (Threads, Instagram, Halaman Facebook) — pemilik, 28 Des 2026: aplikasi Meta „aisign“.
+ * Kunci aplikasinya: kunci.js. Di sini hanya jawaban Graph API dan pemeriksaan permintaan yang ditandatangani Meta.
  */
-export const SECRET_META = {
-  threads: ['THREADS_APP_ID', 'THREADS_APP_SECRET'],
-  instagram: ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET', 'INSTAGRAM_ACCESS_TOKEN', 'INSTAGRAM_USER_ID'],
-  facebook: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET', 'FACEBOOK_PAGE_ID', 'FACEBOOK_PAGE_ACCESS_TOKEN'],
-};
+import { Galat } from './kunci.js';
 
-export const isi = (v) => String(v ?? '').trim();
-export async function baca(B, key) { const o = await B.get(key); if (!o) return null; try { return JSON.parse(await o.text()); } catch { return null; } }
-export const tulis = (B, key, v) => B.put(key, JSON.stringify(v), { httpMetadata: { contentType: 'application/json' } });
-export async function kredensial(env) { return (await baca(env.STORE, 'private/social-credentials.json')) ?? {}; }
-
-export async function sha256(teks) {
-  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(teks));
-  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+export const GRAPH_FB = 'https://graph.facebook.com/v26.0';
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 /** signed_request Meta = tanda tangan.muatan (HMAC-SHA256 muatan dengan secret aplikasi). Mengembalikan muatan yang sah atau null. */
@@ -31,21 +16,17 @@ export async function periksaSigned(secret, signed) {
   try { return JSON.parse(atob(muatan.replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; }
 }
 
-/** Galat dari Graph API Meta; `pasti` = posting pasti tidak terbit (aman dicoba lagi nanti). */
-export class GalatMeta extends Error { constructor(pesan, pasti = true) { super(pesan); this.pasti = pasti; } }
+/** Jawaban Graph API sebagai JSON; galatnya menjadi kalimat yang bisa dibaca pemilik. */
 export async function jawaban(nama, r, tahap, pasti = true) {
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new GalatMeta(`${nama} menolak (${tahap}): ${String(j.error?.error_user_msg || j.error?.message || `HTTP ${r.status}`).slice(0, 200)}`, pasti || r.status < 500);
+  if (!r.ok || j.error) throw new Galat(`${nama} menolak (${tahap}): ${String(j.error?.error_user_msg || j.error?.message || `HTTP ${r.status}`).slice(0, 200)}`, pasti || r.status < 500);
   return j;
 }
-export const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Teks dengan batas karakter; tautan dan tagar selalu utuh, kalimatnya yang dipotong. */
-export function susun({ teks = '', tautan = '', tagar = [] }, batas, maksTagar) {
-  const tags = (tagar ?? []).map((t) => String(t).replace(/^#/, '').replace(/[^\p{L}\p{N}_]/gu, '')).filter(Boolean).slice(0, maksTagar).map((t) => `#${t}`);
-  const ekor = [tautan, tags.join(' ')].filter(Boolean).join('\n\n');
-  const ruang = batas - (ekor ? [...ekor].length + 2 : 0);
-  const badan = [...String(teks).trim()];
-  const potong = badan.length > ruang ? `${badan.slice(0, Math.max(0, ruang - 1)).join('').replace(/\s+\S*$/, '')}…` : badan.join('');
-  return [potong, ekor].filter(Boolean).join('\n\n');
+/** Tunggu wadah media siap (Threads dan Instagram memakai alur yang sama: buat wadah → tunggu → terbitkan). */
+export async function tungguSiap(periksa, tunggu, kali = 10) {
+  for (let i = 0; i < kali; i += 1) {
+    await tunggu(i ? 5000 : 3000);
+    if (await periksa()) return;
+  }
 }
