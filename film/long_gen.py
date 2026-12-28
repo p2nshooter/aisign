@@ -234,13 +234,16 @@ WK = Path('/kaggle/working/clipwork'); WK.mkdir(exist_ok=True)
 if clipjobs:
     # prompt embeddings once with the big text encoder; the clips themselves are made by one separate process per GPU,
     # so a GPU error in one clip cannot stop the others, and a stopped worker is started again for what is left
+    # the tokenizer comes from the original T5 repository, which has the same vocabulary (the ids are identical) as a ready
+    # tokenizer.json; LTX-Video only has spiece.model, and its conversion fails with the protobuf version on Colab
+    from transformers import AutoTokenizer, T5EncoderModel
+    tk = AutoTokenizer.from_pretrained('google-t5/t5-small')
     if ONE:   # the text encoder alone, straight to the GPU: Colab has too little memory for the whole pipeline at once
-        from transformers import AutoTokenizer, T5EncoderModel
         te = T5EncoderModel.from_pretrained('Lightricks/LTX-Video', subfolder='text_encoder', dtype=torch.float16, device_map={'': 0})
-        base = LTXImageToVideoPipeline.from_pretrained('Lightricks/LTX-Video', text_encoder=te, tokenizer=AutoTokenizer.from_pretrained('Lightricks/LTX-Video', subfolder='tokenizer'), transformer=None, vae=None, torch_dtype=torch.float16)
+        base = LTXImageToVideoPipeline.from_pretrained('Lightricks/LTX-Video', text_encoder=te, tokenizer=tk, transformer=None, vae=None, torch_dtype=torch.float16)
         del te
     else:
-        base = LTXImageToVideoPipeline.from_pretrained('Lightricks/LTX-Video', torch_dtype=torch.float16)
+        base = LTXImageToVideoPipeline.from_pretrained('Lightricks/LTX-Video', tokenizer=tk, torch_dtype=torch.float16)
         base.enable_model_cpu_offload(gpu_id=0)
     embs = []
     with torch.no_grad():

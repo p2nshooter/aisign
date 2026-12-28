@@ -26,6 +26,12 @@ on:
       episodes:
         description: "Films allowed today (2 normally; more for a test)"
         default: "2"
+      minutes:
+        description: "Minutes per film (empty = 10; 3 for a quick test)"
+        default: ""
+      clips:
+        description: "Moving clips per film (empty = 12)"
+        default: ""
   push:
     branches: [claude/film-anak, claude/film-kartun]
     paths:
@@ -66,6 +72,8 @@ jobs:
       PRIVACY: ${{ inputs.privacy || 'public' }}
       YT_DAILY_UPLOADS: "6"
       EPISODES_PER_DAY: ${{ inputs.episodes || '2' }}
+      MINUTES: ${{ inputs.minutes }}
+      CLIPS: ${{ inputs.clips }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

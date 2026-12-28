@@ -12,7 +12,7 @@
 // • The channel is confirmed before any upload; the privacy status is read back after every upload. quotaExceeded or
 //   uploadLimitExceeded stops the queue until the next day.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -578,6 +578,14 @@ async function longFilm(ch, day, maxUploads, report) {
   try { p = JSON.parse(readFileSync(join(d, 'plan.json'), 'utf8')); } catch { log('long film: no script came back from the GPU session; trying again next run'); return; }
   const beatsOk = p.beats.map((b, i) => ({ ...b, i })).filter((b) => { try { readFileSync(join(d, `b${b.i}.png`)); return true; } catch { return false; } });
   if (beatsOk.length < 8) { log(`long film: only ${beatsOk.length} pictures came back; trying again next run`); return; }
+  // four frames of every moving clip on one sheet in the run artifact: a clip that went wrong is seen without opening the film
+  const klip = beatsOk.map((x) => join(d, `c${x.i}.mp4`)).filter((f) => existsSync(f)).slice(0, 12);
+  if (klip.length) {
+    try {
+      const baris = klip.map((_, i) => `[${i}:v]select='not(mod(n,20))',scale=320:-2,tile=4x1[r${i}]`).join(';');
+      sh('ffmpeg', ['-y', '-v', 'error', ...klip.flatMap((f) => ['-i', f]), '-filter_complex', `${baris};${klip.map((_, i) => `[r${i}]`).join('')}${klip.length > 1 ? `vstack=inputs=${klip.length}` : 'null'}`, '-frames:v', '1', join(TMP, `${id}-klip-thumb.jpg`)]);
+    } catch (e) { log(`clip sheet: ${String(e.message).slice(0, 120)}`); }
+  }
   const W = 1920, H = 1080, FPS = 25, K = C.colors, GAP = 0.45;
   const parts = [], cues = [];
   let t = 4; // after the title card

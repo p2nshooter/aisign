@@ -28,6 +28,9 @@ for (const m of MESIN) {
   const w = await gh('GET', `actions/workflows/${m.berkas}`);
   if (!w) { console.log(`${m.berkas}: tidak ada di cabang utama`); continue; }
   if (w.state === 'disabled_manually') { console.log(`${m.berkas}: dimatikan pemilik, dibiarkan`); continue; }
+  // jadwal yang dicabut dari berkas alurnya berarti mesin itu sengaja dihentikan: tidak dijalankan lagi
+  const alur = await gh('GET', `contents/.github/workflows/${m.berkas}?ref=${encodeURIComponent(CABANG)}`);
+  if (alur?.content && !/^\s+schedule:/m.test(Buffer.from(alur.content, 'base64').toString('utf8'))) { console.log(`${m.berkas}: jadwalnya sudah dicabut, dibiarkan berhenti`); continue; }
   const semua = (await gh('GET', `actions/workflows/${m.berkas}/runs?per_page=100`)).workflow_runs || [];
   const jalan = semua.filter((r) => r.head_branch === CABANG);
   const aktif = jalan.find((r) => r.status !== 'completed');
