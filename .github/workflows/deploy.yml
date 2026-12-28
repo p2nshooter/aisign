@@ -54,6 +54,18 @@ jobs:
           R=$(curl -s "${H[@]}" -X POST "$API" --data '{"name":"aisign-data"}')
           echo "aisign-data: $(echo "$R" | jq -c '{success, errors: [.errors[]? | {code, message}]}')"
           [ "$(echo "$R" | jq -r .success)" = true ]
+      - name: workers.dev subdomain (Cloudflare needs one for cron triggers; the Worker itself stays off workers.dev)
+        run: |
+          API=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain
+          H=(-H "X-Auth-Email: $CLOUDFLARE_EMAIL" -H "X-Auth-Key: $CLOUDFLARE_API_KEY" -H "Content-Type: application/json")
+          cur=$(curl -s "${H[@]}" "$API" | jq -r '.result.subdomain // empty')
+          if [ -n "$cur" ]; then echo "workers.dev subdomain: ada"; exit 0; fi
+          for name in aisign-hub aisign-my-id aisign-hub-$(date +%s | tail -c 6); do
+            R=$(curl -s "${H[@]}" -X PUT "$API" --data "{\"subdomain\":\"$name\"}")
+            if [ "$(echo "$R" | jq -r .success)" = true ]; then echo "workers.dev subdomain: $name"; exit 0; fi
+            echo "$name: $(echo "$R" | jq -c '[.errors[]? | .message]')"
+          done
+          exit 1
       - name: Deploy
         working-directory: web
         run: set -o pipefail; npx --yes wrangler@4 deploy 2>&1 | grep -vi telemetry
