@@ -154,3 +154,17 @@ test('gambar promosi: folder /media/ terbuka untuk media sosial, sisanya tertutu
   assert.equal((await g('/media/../../private/x.jpg')).status, 404);
   assert.match(await (await g('/robots.txt')).text(), /Allow: \/media\//);
 });
+
+test('Ayrshare: akun yang terputus dicatat dan tampil di portal; kanal yang semua akunnya terputus menunggu sehari', async () => {
+  const now = Date.parse('2026-12-28T10:00:00Z'), env = { AYRSHARE_API_KEY: 'k', STORE: toko() }, kc = { tujuan: ['bluesky', 'threads'] };
+  await env.STORE.put('private/ayrshare.json', JSON.stringify({ akun: [{ platform: 'bluesky', nama: '@a' }, { platform: 'threads', nama: '@b' }], batas: 20, terpakai: 0, bulan: '2026-12', cek: new Date(now).toISOString() }));
+  const jawab = (errors, postIds) => async () => new Response(JSON.stringify({ id: 'x', errors, postIds }), { status: 200 });
+  const r = await Ayrshare.kirim(env, MUSEUM, kc, item, jawab([{ platform: 'bluesky', message: 'There was an error logging into Bluesky. Please check your credentials' }], [{ status: 'success', platform: 'threads', postUrl: 'https://threads.com/1' }]), null, now);
+  assert.deepEqual(r.rincian.map((x) => [x.platform, x.status, x.putus ?? false]), [['threads', 'terbit', false], ['bluesky', 'gagal', true]]);
+  assert.deepEqual((await Ayrshare.keadaan(env, MUSEUM, kc, now)).tujuan.map((x) => [x.id, x.putus ?? false]), [['bluesky', true], ['threads', false]]);
+  assert.equal(await Ayrshare.masalah(env, MUSEUM, kc, now), null);
+  assert.match(await Ayrshare.masalah(env, MUSEUM, { tujuan: ['bluesky'] }, now), /terputus/);
+  assert.equal(await Ayrshare.masalah(env, MUSEUM, { tujuan: ['bluesky'] }, now + 25 * 3_600_000), null);
+  await Ayrshare.kirim(env, MUSEUM, kc, item, jawab([], [{ status: 'success', platform: 'bluesky', postUrl: 'https://bsky.app/1' }]), null, now + 60_000);
+  assert.equal((await Ayrshare.keadaan(env, MUSEUM, kc, now)).tujuan[0].putus, undefined);
+});

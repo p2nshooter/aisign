@@ -14,7 +14,7 @@ const GAMBAR = {
   youtube: '<svg viewBox="0 0 24 24"><path d="m9.5 7.5 7 4.5-7 4.5z" fill="#fff"/></svg>',
   ayrshare: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.4"/><circle cx="17.5" cy="6" r="2.4"/><circle cx="17.5" cy="18" r="2.4"/><path d="m8.2 10.9 7.1-3.7M8.2 13.1l7.1 3.7"/></svg>',
 };
-const NAMA = { linkedin: 'LinkedIn', threads: 'Threads', pinterest: 'Pinterest', facebook: 'Facebook', instagram: 'Instagram' };
+const NAMA = { linkedin: 'LinkedIn', threads: 'Threads', pinterest: 'Pinterest', facebook: 'Facebook', instagram: 'Instagram', bluesky: 'Bluesky', tiktok: 'TikTok', reddit: 'Reddit', gmb: 'Google Business', snapchat: 'Snapchat', youtube: 'YouTube', twitter: 'X' };
 const ikon = (p, k = '') => `<span class="ikon ${p} ${k}" aria-hidden="true">${GAMBAR[p] || '·'}</span>`;
 
 /* ── keadaan kanal ── */
@@ -68,21 +68,27 @@ function menuSamping(rute) {
 const panel = (judul, badan, ujung = '') => `<section class="panel"><header><h2>${judul}</h2>${ujung}</header>${badan}</section>`;
 function pos(x, denganSitus) {
   const r = x.rincian || [], gagal = x.status === 'gagal';
-  const tautan = r.length ? r.map((y) => (y.url ? `<a href="${esc(y.url)}" target="_blank" rel="noopener">${esc(y.platform)}</a>` : `${esc(y.platform)}: ${esc(y.galat || 'gagal')}`)).join(' · ') : '';
+  const tautan = r.length ? r.map((y) => (y.url ? `<a href="${esc(y.url)}" target="_blank" rel="noopener">${esc(namaPlatform(y.platform))}</a>` : `${esc(namaPlatform(y.platform))}${y.putus ? ' terputus' : `: ${esc(y.galat || 'gagal')}`}`)).join(' · ') : '';
   return `<div class="baris">${ikon(x.platform)}<div><b>${esc(x.judul || x.konten || 'Posting')}</b><div class="kecil">${waktu(x.at)}${denganSitus ? ` · ${esc(x.situs)}` : ''}${tautan ? ` · ${tautan}` : ''}</div>${x.galat ? `<div class="kecil" style="color:var(--merah)">${esc(x.galat)}</div>` : ''}</div>${x.status === 'terbit' && x.url && !r.length ? `<a class="tombol" href="${esc(x.url)}" target="_blank" rel="noopener">Lihat</a>` : `<span class="st ${gagal ? 'salah' : x.status === 'terbit' ? 'ok' : ''}">${gagal ? 'Gagal' : x.status === 'terbit' ? 'Terbit' : esc(x.status)}</span>`}</div>`;
 }
+const namaPlatform = (p) => NAMA[p] || data.platform?.[p]?.nama || p;
 const riwayatSemua = () => data.bisnis.flatMap((b) => b.riwayat.map((x) => ({ ...x, situs: b.nama }))).sort((a, b) => (a.at < b.at ? 1 : -1));
 /** Semua akun yang dipakai, dengan situs-situs yang mengirim ke sana. */
 function akunDipakai() {
-  const m = new Map(), tambah = (platform, akun, lewat, situs) => { const x = m.get(`${platform}/${akun}`) || { platform, akun, lewat, situs: [] }; if (!x.situs.includes(situs)) x.situs.push(situs); m.set(`${platform}/${akun}`, x); };
+  const m = new Map(), tambah = (platform, akun, lewat, situs, putus) => { const x = m.get(`${platform}/${akun}`) || { platform, akun, lewat, putus, situs: [] }; if (!x.situs.includes(situs)) x.situs.push(situs); m.set(`${platform}/${akun}`, x); };
   for (const b of situsAktif()) for (const k of b.kanal) {
     if (!siap(k) || !nyala(b, k)) continue;
     if (k.platform !== 'ayrshare') tambah(k.platform, k.sambungan.akun || k.nama, k.sambungan.lewat || '', b.nama);
-    else for (const t of data.ayrshare?.tujuan || []) if ((k.tujuan || []).includes(t.id)) tambah(t.id, t.nama.replace(/^\S+ /, ''), 'Ayrshare', b.nama);
+    else for (const t of data.ayrshare?.tujuan || []) if ((k.tujuan || []).includes(t.id)) tambah(t.id, t.nama.replace(/^\S+ /, ''), 'Ayrshare', b.nama, t.putus);
   }
   return [...m.values()];
 }
-const barisAkun = (x) => `<div class="baris">${ikon(x.platform)}<div><b>${esc(x.akun)}</b><div class="kecil">${esc(x.situs.length > 3 ? `${x.situs.length} situs` : x.situs.join(', '))}</div></div><span class="st ok">Tersambung</span></div>`;
+const barisAkun = (x) => `<div class="baris">${ikon(x.platform)}<div><b>${esc(x.akun)}</b><div class="kecil">${esc(x.situs.length > 3 ? `${x.situs.length} situs` : x.situs.join(', '))}</div></div><span class="st ${x.putus ? 'salah">Terputus' : 'ok">Tersambung'}</span></div>`;
+/** Akun yang sambungannya kedaluwarsa di Ayrshare: hanya pemiliknya yang bisa masuk dan menyambungkannya lagi. */
+function perluDisambung(P) {
+  const L = P.filter((x) => x.putus).map((x) => namaPlatform(x.platform));
+  return L.length ? panel(`${L.length} akun terputus`, `<div class="isi-panel"><p style="margin-top:0">${esc(new Intl.ListFormat('id').format(L))} meminta Anda masuk lagi. Sambungkan ulang di Ayrshare; promosinya lalu terkirim ke sana dengan sendirinya.</p><div class="aksi"><a class="tombol utama" href="https://app.ayrshare.com/social-accounts" target="_blank" rel="noopener">Buka Ayrshare</a></div></div>`) : '';
+}
 
 /* ── Ringkasan ── */
 function ringkasan() {
@@ -92,8 +98,8 @@ function ringkasan() {
   const berita = K.filter(([b, k]) => siap(k) && nyala(b, k) && b.berita);
   const tgl = new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   return `<div class="kepala"><div><h1>Ringkasan</h1><p class="kecil">${tgl}, ${jam(menitKini())} WIB</p></div></div>
-<div class="angka"><div><b>${hariIni}</b><span class="kecil">Terbit hari ini</span></div><div><b>${K.filter(([b, k]) => siap(k) && nyala(b, k)).length}</b><span class="kecil">Kanal menyala</span></div><div><b>${P.length}</b><span class="kecil">Akun tersambung</span></div><div><b>${q ? `${q.terpakai}/${q.batas}` : '–'}</b><span class="kecil">Kuota Ayrshare bulan ini</span></div></div>
-<div class="dua">${panel('Jadwal berikutnya', jadwal.length || berita.length ? jadwal.slice(0, 7).map(({ b, k, s }) => `<a class="baris" href="#/situs/${b.id}">${ikon(k.platform)}<div><b>${esc(k.berikutnya || 'Belum ada promosi')}</b><div class="kecil">${esc(b.nama)} · ${esc(akunnya(k))}</div></div><span class="jamnya">${s.besok ? '<span class="kecil">besok </span>' : ''}${jam(s.t)}</span></a>`).join('') + berita.map(([b, k]) => `<a class="baris" href="#/situs/${b.id}">${ikon(k.platform)}<div><b>Setiap berita baru</b><div class="kecil">${esc(b.nama)} · ${esc(k.sambungan.akun || k.nama)}</div></div><span class="st ok">Otomatis</span></a>`).join('') : '<p class="kosong">Belum ada kanal yang menyala.</p>')}
+<div class="angka"><div><b>${hariIni}</b><span class="kecil">Terbit hari ini</span></div><div><b>${K.filter(([b, k]) => siap(k) && nyala(b, k)).length}</b><span class="kecil">Kanal menyala</span></div><div><b>${P.filter((x) => !x.putus).length}</b><span class="kecil">Akun tersambung</span></div><div><b>${q ? `${q.terpakai}/${q.batas}` : '–'}</b><span class="kecil">Kuota Ayrshare bulan ini</span></div></div>
+${perluDisambung(P)}<div class="dua">${panel('Jadwal berikutnya', jadwal.length || berita.length ? jadwal.slice(0, 7).map(({ b, k, s }) => `<a class="baris" href="#/situs/${b.id}">${ikon(k.platform)}<div><b>${esc(k.berikutnya || 'Belum ada promosi')}</b><div class="kecil">${esc(b.nama)} · ${esc(akunnya(k))}</div></div><span class="jamnya">${s.besok ? '<span class="kecil">besok </span>' : ''}${jam(s.t)}</span></a>`).join('') + berita.map(([b, k]) => `<a class="baris" href="#/situs/${b.id}">${ikon(k.platform)}<div><b>Setiap berita baru</b><div class="kecil">${esc(b.nama)} · ${esc(k.sambungan.akun || k.nama)}</div></div><span class="st ok">Otomatis</span></a>`).join('') : '<p class="kosong">Belum ada kanal yang menyala.</p>')}
 ${panel('Akun tersambung', P.slice(0, 7).map(barisAkun).join('') || '<p class="kosong">Belum ada akun.</p>', '<a class="kecil" href="#/sambungan">Semua akun</a>')}</div>
 ${panel('Situs', S.map((b) => `<div class="baris"><span class="huruf" aria-hidden="true">${esc(b.nama[0].toUpperCase())}</span><div><a href="#/situs/${b.id}" style="color:inherit;text-decoration:none"><b>${esc(b.nama)}</b></a><div class="kanal-mini" style="margin-top:5px">${b.kanal.map((k) => ikon(k.platform, `kecilan ${siap(k) && nyala(b, k) ? '' : 'mati'}`)).join('')}</div></div>${saklar(b)}</div>`).join(''))}
 ${panel('Posting terakhir', riwayatSemua().slice(0, 8).map((x) => pos(x, true)).join('') || '<p class="kosong">Belum ada posting minggu ini.</p>', '<a class="kecil" href="#/riwayat">Semua riwayat</a>')}`;
@@ -170,6 +176,7 @@ function sambungan() {
   const alamat = ([t, u]) => { const h = u[0] === '/' ? location.origin + u : u; return `<div class="alamat"><span class="kecil">${t}</span><code>${h}</code><button class="tombol" type="button" data-aksi="salin" data-id="${h}">Salin</button></div>`; };
   const buffer = `<div class="isi-panel"><p style="margin-top:0">${B.kunci ? (B.akun.length ? `Kunci Buffer terpasang: ${B.akun.map((a) => esc(a.nama)).join(', ')}.` : 'Kunci Buffer terpasang. Sambungkan akunnya di Buffer; AISIGN membacanya sendiri paling lama 30 menit kemudian.') : 'Satu kunci Buffer membuka Halaman Media Bahari, Threads, dan Pinterest sekaligus.'}</p>${B.kunci ? '' : `<ol><li>Di Buffer, sambungkan Halaman Media Bahari, lalu Threads dan Pinterest.</li><li>Di Buffer, buka Settings → API dan buat satu kunci.</li><li>Simpan kunci itu sebagai secret GitHub <code>BUFFER_API_KEY</code>.</li></ol>`}<div class="aksi"><a class="tombol${B.kunci && B.akun.length ? '' : ' utama'}" href="https://publish.buffer.com/channels/connect" target="_blank" rel="noopener">Buka Buffer</a>${B.kunci ? '' : '<a class="tombol" href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener">Buat kunci</a><a class="tombol" href="https://github.com/p2nshooter/aisign/settings/secrets/actions/new" target="_blank" rel="noopener">Simpan di GitHub</a>'}</div></div>`;
   return `<div class="kepala"><div><h1>Sambungan</h1><p class="kecil">AISIGN memilih sendiri akun yang cocok untuk setiap promosi</p></div></div>
+${perluDisambung(akunDipakai())}
 ${panel('Akun tersambung', akunDipakai().map(barisAkun).join('') || '<p class="kosong">Belum ada akun.</p>')}
 ${panel('Facebook, Threads, dan Pinterest', buffer)}
 <section class="panel panduan"><details><summary>Aplikasi milik sendiri</summary>${PANDUAN.map(([p, n, l, a]) => `<h3>${ikon(p, 'kecilan')}${n}</h3><ol>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${a.map(alamat).join('')}${(LEWAT[p] || []).map((id) => `<a class="tombol" href="/oauth/${p}/mulai?bisnis=${id}">Sambungkan ${esc(nama(id))}</a>`).join('')}`).join('')}</details></section>${lain.length ? panel('Situs tanpa media sosial', `<p class="kosong">${lain.map((b) => esc(b.nama)).join(', ')}</p>`) : ''}`;
