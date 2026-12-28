@@ -9,7 +9,8 @@ secrets only (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_EMAIL`)
 | `.github/workflows/deploy.yml` | tests, daily rebuild of the public journal from the museum's public catalogue, deploy, smoke test |
 | `web/src/bisnis.js` | pusat autopost: setiap bisnis di github.com/p2nshooter dengan kanal media sosialnya dan jatah posting per platform (pemilik, 28 Des 2026) |
 | `web/src/pusat.js` | penjadwal per bisnis (cron 10 menit): pengaturan, konten dan riwayat tiap bisnis terpisah di R2 `aisign/bisnis/<id>/`; semua mati sampai dinyalakan di portal |
-| `web/src/linkedin.js` | adaptor LinkedIn (dari guardian-ai); adaptor X, Pinterest, Threads, Telegram dan YouTube belum dipindah |
+| `web/src/linkedin.js` | adaptor LinkedIn (dari guardian-ai) |
+| `web/src/threads.js`, `web/src/pinterest.js` | adaptor Threads dan Pinterest (dari mesin sosial lama di repo axto): kunci aplikasi diisi di portal dan disimpan di R2 privat, token diperbarui sendiri; adaptor X, Telegram dan YouTube belum dipindah |
 | `.github/workflows/audit.yml` | read-only audit of this repository's Cloudflare account |
 
 Moved from the axto repository (`aisign/web`) as it was; the only changes are the storage bucket (`aisign-data` in this

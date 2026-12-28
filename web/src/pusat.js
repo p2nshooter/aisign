@@ -14,11 +14,13 @@
  */
 import { BISNIS, PLATFORM, bisnisDari, jatahBawaan } from './bisnis.js';
 import * as LinkedIn from './linkedin.js';
+import * as Pinterest from './pinterest.js';
+import * as Threads from './threads.js';
 
 export const WIB_MS = 7 * 3_600_000;
 const JAM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Adaptor per platform yang sudah dipindah ke aisign. Platform lain tercatat tetapi belum memposting. */
-export const ADAPTOR = { linkedin: LinkedIn };
+export const ADAPTOR = { linkedin: LinkedIn, pinterest: Pinterest, threads: Threads };
 
 async function baca(B, key) { const o = await B.get(key); if (!o) return null; try { return JSON.parse(await o.text()); } catch { return null; } }
 const tulis = (B, key, v, opsi = {}) => B.put(key, JSON.stringify(v), { httpMetadata: { contentType: 'application/json' }, ...opsi });
@@ -115,7 +117,7 @@ export async function tick(env, f = fetch, now = Date.now()) {
 
 /** Ringkasan untuk portal: setiap bisnis dengan kanal, jatah, keadaan dan riwayat 7 hari — tanpa kunci. */
 export async function ringkasan(env, now = Date.now()) {
-  const li = await LinkedIn.keadaan(env);
+  const [li, pinterest, threads] = await Promise.all([LinkedIn.keadaan(env), Pinterest.keadaan(env), Threads.keadaan(env)]);
   const batas = hariWib(now - 7 * 86_400_000).replace(/-/g, '');
   const bisnis = [];
   for (const b of BISNIS) {
@@ -138,7 +140,7 @@ export async function ringkasan(env, now = Date.now()) {
       riwayat,
     });
   }
-  return { platform: PLATFORM, linkedin: li, bisnis };
+  return { platform: PLATFORM, linkedin: li, pinterest, threads, bisnis };
 }
 
 /** Apakah ada kanal LinkedIn yang memposting atas nama halaman (izin organisasi diminta saat menyambung). */

@@ -120,8 +120,8 @@ export const PENYEDIA = {
     basicAuth: true,
   },
   threads: {
-    authorize: 'https://threads.net/oauth/authorize',
-    token: 'https://graph.threads.net/oauth/access_token',
+    authorize: 'https://threads.com/oauth/authorize',
+    token: 'https://graph.threads.com/oauth/access_token',
     scope: 'threads_basic,threads_content_publish',
     redirect: (origin) => `${origin}/oauth/threads/callback`,
     client: (k) => ({ id: k.threads?.app_id, secret: k.threads?.app_secret }),
@@ -170,13 +170,18 @@ async function oauthCallback(env, p, url, fetchImpl = fetch) {
   const r = await fetchImpl(P.token, { method: 'POST', headers, body });
   const t = await r.json().catch(() => ({}));
   if (!r.ok || !t.access_token) return html(halamanPesan(`Penukaran kode gagal (${r.status}).`));
-  await putJSON(env.STORE, `private/oauth/${p}.json`, { access_token: t.access_token, refresh_token: t.refresh_token ?? null, scope: t.scope ?? P.scope, expires_at: t.expires_in ? Date.now() + t.expires_in * 1000 : null, user_id: t.user_id ?? null, ...(p === 'linkedin' ? { sub: await LI.ambilSub(fetchImpl, t.access_token) } : {}), at: new Date().toISOString() });
+  const simpan = { access_token: t.access_token, refresh_token: t.refresh_token ?? null, scope: t.scope ?? P.scope, expires_at: t.expires_in ? Date.now() + t.expires_in * 1000 : null, user_id: t.user_id ?? null, ...(p === 'linkedin' ? { sub: await LI.ambilSub(fetchImpl, t.access_token) } : {}), at: new Date().toISOString() };
+  // Threads: token pendek (1 jam) langsung ditukar menjadi 60 hari; bila gagal, cron menukarnya lagi (threads.js rawatToken)
+  if (p === 'threads') simpan.expires_at ??= Date.now() + 3600_000;
+  await putJSON(env.STORE, `private/oauth/${p}.json`, p === 'threads' ? await Threads.tukarPanjang(env, simpan, fetchImpl).catch(() => simpan) : simpan);
   if (st.kembali) return Response.redirect(st.kembali, 302);
   return Response.redirect(`${url.origin}/portal?tersambung=${p}`, 302);
 }
 
 import { impor } from './impor.js';
 import * as LI from './linkedin.js';
+import * as Pinterest from './pinterest.js';
+import * as Threads from './threads.js';
 import * as Pusat from './pusat.js';
 
 /* ─────────────────────────────────────────── Router ─────────────────────────────────────────── */
@@ -191,6 +196,17 @@ export default {
     if (m) {
       if (m[2] === 'mulai') { if (!(await sesi(env, request))) return Response.redirect(`${url.origin}/masuk`, 302); return oauthMulai(env, m[1], url); }
       return oauthCallback(env, m[1], url);
+    }
+    // Dipanggil server Meta bila izin Threads dicabut atau pemilik akun meminta datanya dihapus (signed_request diperiksa)
+    if (method === 'POST' && (p === '/oauth/threads/uninstall' || p === '/oauth/threads/hapus')) {
+      const form = await request.formData().catch(() => null);
+      if (!(await Threads.periksaPermintaan(env, form?.get('signed_request')))) return json({ error: 'signed_request' }, 400);
+      const kode = await Threads.cabut(env);
+      return json(p.endsWith('hapus') ? { url: `${url.origin}/oauth/threads/hapus?kode=${kode}`, confirmation_code: kode } : { ok: true });
+    }
+    if (p === '/oauth/threads/hapus') {
+      const c = await Threads.catatanHapus(env, url.searchParams.get('kode') ?? '');
+      return html(halamanPesan(c ? `Data sambungan Threads sudah dihapus pada ${c.at.slice(0, 10)}.` : 'Untuk menghapus data sambungan Threads, cabut izin aplikasi ini di pengaturan akun Threads Anda (Izin situs web); datanya langsung dihapus.'));
     }
     if (p === '/api/impor' && method === 'POST') { const r = await impor(request, env); return json(r.body, r.status); }
     if (method === 'POST' && request.headers.get('origin') && request.headers.get('origin') !== url.origin) return json({ error: 'origin' }, 403);
@@ -213,8 +229,9 @@ export default {
         const b = await request.json().catch(() => ({}));
         try { return json({ ok: true, cfg: await Pusat.simpanCfg(env, String(b.id ?? ''), b.cfg) }); } catch (e) { return json({ error: String(e.message) }, 400); }
       }
-      if (p === '/api/linkedin/aplikasi' && method === 'POST') {
-        try { await LI.simpanAplikasi(env, await request.json().catch(() => ({}))); return json({ ok: true }); } catch (e) { return json({ error: String(e.message) }, 400); }
+      const ap = /^\/api\/(linkedin|pinterest|threads)\/aplikasi$/.exec(p);
+      if (ap && method === 'POST') {
+        try { await { linkedin: LI, pinterest: Pinterest, threads: Threads }[ap[1]].simpanAplikasi(env, await request.json().catch(() => ({}))); return json({ ok: true }); } catch (e) { return json({ error: String(e.message) }, 400); }
       }
       return json({ error: 'not_found' }, 404);
     }
@@ -222,12 +239,13 @@ export default {
     if (p === '/masuk' || p === '/masuk/' || p === '/') return s ? Response.redirect(`${url.origin}/portal`, 302) : html(halamanMasuk());
     return new Response('Tidak ditemukan', { status: 404 });
   },
-  // Cron (wrangler.toml): pusat autopost per bisnis (slot yang sudah tiba), lalu perawatan token LinkedIn.
+  // Cron (wrangler.toml): pusat autopost per bisnis (slot yang sudah tiba), lalu perawatan token setiap penyedia.
   async scheduled(_event, env, ctx) {
     ctx.waitUntil((async () => {
       const hasil = await Pusat.tick(env).catch((e) => ({ galat: String(e?.message || e) }));
-      const token = await LI.rawatToken(env).catch((e) => String(e?.message || e));
-      console.log(JSON.stringify({ pusat: hasil, linkedinToken: token }));
+      const token = {};
+      for (const [nama, A] of Object.entries(Pusat.ADAPTOR)) token[nama] = await A.rawatToken(env).catch((e) => String(e?.message || e));
+      console.log(JSON.stringify({ pusat: hasil, token }));
     })());
   },
 };
@@ -317,7 +335,9 @@ section{scroll-margin-top:64px}.gulir{overflow-x:auto;-webkit-overflow-scrolling
 .galat{padding:16px;color:#ff9db8}
 .tombol{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);padding:8px 14px;border-radius:12px;cursor:pointer;text-decoration:none;display:inline-block}
 .tombol:hover{border-color:var(--b)}
-.sambung{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:16px}
+.sambung{display:grid;gap:12px;padding:16px}.penyedia{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}.kepala{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.sambung summary{cursor:pointer}.langkah{margin:8px 0;padding-left:20px;display:grid;gap:4px;line-height:1.5}.sambung form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;align-items:end;margin-top:10px}.sambung form label{display:grid;gap:4px}
+.alamat{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0}.alamat .kecil{flex:1 0 100%}.alamat code{overflow-wrap:anywhere;user-select:all;font-size:13px}.alamat .tombol{padding:4px 10px;font-size:12px}
 .bisnis{padding:18px}.bisnis summary{cursor:pointer;display:flex;justify-content:space-between;gap:12px;align-items:center;list-style:none}
 .bisnis summary::-webkit-details-marker{display:none}
 .lencana{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;background:rgba(255,255,255,.08);color:var(--muted)}
@@ -350,23 +370,36 @@ catch(e){const pesan=e.name==='AbortError'?'Server terlalu lama menjawab.':'Gaga
 if(!data){sb.innerHTML='<span class="galat"></span> <button class="tombol" type="button">Coba lagi</button>';sb.querySelector('.galat').textContent=pesan;sb.querySelector('button').onclick=muat;document.getElementById('jatah').textContent='—'}
 else document.getElementById('pesan').textContent=pesan}
 finally{clearTimeout(waktu)}}
-function gambar(){const li=data.linkedin;const habis=li.expires_at?new Date(li.expires_at):null;
-let h='<strong>Sambungan:</strong> <a class="tombol" href="/oauth/linkedin/mulai">LinkedIn'+(li.tersambung?' ✓':'')+'</a> <a class="tombol" href="/oauth/pinterest/mulai">Pinterest</a> <a class="tombol" href="/oauth/threads/mulai">Threads</a>';
-if(li.tersambung&&habis)h+='<span class="kecil">LinkedIn sampai '+habis.toLocaleDateString('id-ID')+'</span>';
-if(li.tersambung&&habis&&!li.perbarui&&habis-Date.now()<7*864e5)h+='<span class="peringatan">⚠ Sambungkan ulang LinkedIn sebelum '+habis.toLocaleDateString('id-ID')+'</span>';
-if(!li.aplikasi)h+='<form id="liApp" style="display:flex;gap:8px;flex-wrap:wrap;width:100%"><span class="kecil">Aplikasi LinkedIn:</span><input name="client_id" placeholder="Client ID" required style="width:auto"><input name="client_secret" type="password" placeholder="Client Secret" required autocomplete="off" style="width:auto"><button class="tombol">Simpan</button></form>';
-document.getElementById('sambungan').innerHTML=h;
+const PENYEDIA={
+linkedin:{nama:'LinkedIn',isian:[['client_id','Client ID'],['client_secret','Client Secret']],langkah:['Buka linkedin.com/developers → My apps → aplikasi Anda → Auth. Alamat di bawah harus ada di Authorized redirect URLs.','Salin Client ID dan Client Secret ke sini, Simpan, lalu tekan Sambungkan LinkedIn.'],alamat:[['Redirect URL','/oauth/linkedin/callback']]},
+threads:{nama:'Threads',isian:[['id','ID aplikasi Threads'],['rahasia','Secret aplikasi Threads']],langkah:['Buka developers.facebook.com → aplikasi Anda → Kasus penggunaan → Akses API Threads → Pengaturan. Tempelkan tiga alamat di bawah, lalu Simpan.','Peran aplikasi → Peran → Tambahkan Orang → Threads Tester, isi nama akun Threads Anda. Terima undangannya di Threads: Pengaturan akun → Izin situs web.','Salin ID dan secret aplikasi Threads (di halaman Pengaturan tadi) ke sini, Simpan, lalu tekan Sambungkan Threads.'],alamat:[['Callback URL pengalihan','/oauth/threads/callback'],['Callback URL pencabutan izin','/oauth/threads/uninstall'],['Callback URL penghapusan data','/oauth/threads/hapus']]},
+pinterest:{nama:'Pinterest',isian:[['id','ID aplikasi Pinterest'],['rahasia','Secret aplikasi Pinterest']],langkah:['Buka developers.pinterest.com → My apps → aplikasi Anda. Redirect URI di bawah harus terdaftar di sana.','Salin App ID dan App secret key ke sini, Simpan, lalu tekan Sambungkan Pinterest.','Selama aplikasinya masih Trial access, pin hanya terlihat oleh akun Anda sendiri. Agar tampil untuk umum, minta Standard access di halaman aplikasi itu.'],alamat:[['Redirect URI','https://xaa.es/pinterest/callback']]}};
+const BUKA={};
+function sambungan(){return Object.entries(PENYEDIA).map(([p,P])=>{const k=data[p]||{};const habis=k.expires_at?new Date(k.expires_at):null;const lewat=habis&&habis<Date.now();const tgl=habis?habis.toLocaleDateString('id-ID'):'';
+const ket=!k.aplikasi?'ID dan secret aplikasi belum diisi':!k.tersambung?'siap disambungkan':lewat?'sambungan habis '+tgl:'tersambung'+(k.perbarui?' · diperbarui otomatis':habis?' sampai '+tgl:'');
+const ingat=k.tersambung&&habis&&!lewat&&!k.perbarui&&habis-Date.now()<7*864e5?'<div class="peringatan">⚠ Sambungkan ulang '+P.nama+' sebelum '+tgl+'</div>':'';
+return '<div class="penyedia"><div class="kepala"><div><b>'+P.nama+'</b> <span class="lencana'+(k.tersambung&&!lewat?' on':'')+'">'+ket+'</span></div>'+(k.aplikasi?'<a class="tombol" href="/oauth/'+p+'/mulai">'+(k.tersambung?'Sambungkan ulang':'Sambungkan '+P.nama)+'</a>':'')+'</div>'+ingat+
+'<details data-p="'+p+'"'+((p in BUKA?BUKA[p]:!k.aplikasi)?' open':'')+'><summary class="kecil">'+(k.aplikasi?'Ganti ID dan secret aplikasi':'Isi ID dan secret aplikasi')+'</summary><ol class="kecil langkah">'+P.langkah.map(x=>'<li>'+x+'</li>').join('')+'</ol>'+
+(P.alamat||[]).map(([n,a])=>{const u=a[0]==='/'?location.origin+a:a;return '<div class="alamat"><span class="kecil">'+n+'</span><code>'+u+'</code><button class="tombol" type="button" data-salin="'+u+'">Salin</button></div>'}).join('')+
+'<form data-aplikasi="'+p+'" autocomplete="off">'+P.isian.map(([n,l],i)=>'<label class="kecil">'+l+'<input name="'+n+'" required autocomplete="off" spellcheck="false"'+(i?' type="password"':'')+'></label>').join('')+'<button class="tombol">Simpan</button></form></details></div>'}).join('')}
+function gambar(){document.getElementById('sambungan').innerHTML='<h2 style="margin:0;font-size:18px">Sambungan media sosial</h2>'+sambungan();
 document.getElementById('jatah').innerHTML='<div class="gulir"><table><tr><th>Media</th><th>Jatah bawaan</th><th>Batas</th><th>Sumber</th></tr>'+Object.values(data.platform).map(p=>'<tr><td>'+esc(p.nama)+(p.adapter?'':' <span class="lencana">belum dipindah</span>')+'</td><td>'+p.jatah+' '+esc(p.satuan)+'</td><td>'+p.maks+'</td><td>'+esc(p.sumber)+'</td></tr>').join('')+'</table></div>';
 document.getElementById('daftar').innerHTML=data.bisnis.map(b=>'<details class="kaca bisnis" data-b="'+b.id+'"><summary><div><b>'+esc(b.nama)+'</b> <span class="kecil">· repo '+esc(b.repo)+(b.situs.length?' · '+esc(b.situs.join(', ')):'')+'</span><div class="kecil">'+esc(b.ringkas)+'</div></div><div><span class="lencana'+(b.aktif?' on':'')+'">'+(b.aktif?'menyala':'mati')+'</span> <span class="lencana">'+b.kanal.length+' kanal · '+b.konten+' konten</span></div></summary>'+
-(b.kanal.length?'<label style="display:block;margin-top:12px"><input type="checkbox" data-f="aktif" '+(b.aktif?'checked':'')+'> Bisnis ini menyala</label><div class="gulir"><table><tr><th>Kanal</th><th>Nyala</th><th>Jatah/hari</th><th>Jam WIB</th><th>ID halaman</th></tr>'+b.kanal.map(k=>'<tr data-k="'+k.id+'"><td>'+esc(k.akun)+'<div class="kecil">'+esc(k.platform)+(k.adaptor?'':' · belum dipindah ke aisign')+(k.catatan?' · '+esc(k.catatan):'')+'</div></td><td><input type="checkbox" data-f="aktif" '+(k.aktif?'checked':'')+'></td><td><input type="number" min="0" max="'+k.maks+'" data-f="jatah" value="'+k.jatah+'"></td><td><input type="time" data-f="mulai" value="'+esc(k.mulai)+'"> – <input type="time" data-f="selesai" value="'+esc(k.selesai)+'"></td><td>'+(k.platform==='linkedin'?'<input type="text" data-f="org" value="'+esc(k.org)+'" placeholder="kosong = profil">':'—')+'</td></tr>').join('')+'</table></div><div style="margin-top:10px"><button class="tombol" data-simpan="'+b.id+'">Simpan '+esc(b.nama)+'</button></div>'+
+(b.kanal.length?'<label style="display:block;margin-top:12px"><input type="checkbox" data-f="aktif" '+(b.aktif?'checked':'')+'> Bisnis ini menyala</label><div class="gulir"><table><tr><th>Kanal</th><th>Nyala</th><th>Jatah/hari</th><th>Jam WIB</th><th>Halaman / papan</th></tr>'+b.kanal.map(k=>'<tr data-k="'+k.id+'"><td>'+esc(k.akun)+'<div class="kecil">'+esc(k.platform)+(k.adaptor?'':' · belum dipindah ke aisign')+(k.catatan?' · '+esc(k.catatan):'')+'</div></td><td><input type="checkbox" data-f="aktif" '+(k.aktif?'checked':'')+'></td><td><input type="number" min="0" max="'+k.maks+'" data-f="jatah" value="'+k.jatah+'"></td><td><input type="time" data-f="mulai" value="'+esc(k.mulai)+'"> – <input type="time" data-f="selesai" value="'+esc(k.selesai)+'"></td><td>'+({linkedin:1,pinterest:1}[k.platform]?'<input type="text" inputmode="numeric" data-f="org" value="'+esc(k.org)+'" placeholder="'+(k.platform==='linkedin'?'kosong = profil':'kosong = papan pertama')+'" aria-label="'+(k.platform==='linkedin'?'ID halaman LinkedIn':'ID papan Pinterest')+'">':'—')+'</td></tr>').join('')+'</table></div><div style="margin-top:10px"><button class="tombol" data-simpan="'+b.id+'">Simpan '+esc(b.nama)+'</button></div>'+
 '<h3 style="font-size:14px;margin:14px 0 4px">Riwayat 7 hari</h3>'+(b.riwayat.length?b.riwayat.map(x=>'<div class="post"><div><span class="kecil">'+new Date(x.at).toLocaleString('id-ID')+' · '+esc(x.kanal)+'</span> '+esc(x.status)+(x.galat?': '+esc(x.galat):'')+'</div><div>'+(x.url?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener">Lihat</a>':'')+'</div></div>').join(''):'<div class="kecil">Belum ada posting.</div>'):'<div class="kecil" style="margin-top:10px">Belum ada kanal media sosial untuk bisnis ini.</div>')+'</details>').join('');
 document.querySelectorAll('[data-simpan]').forEach(t=>t.onclick=async()=>{const el=document.querySelector('details[data-b="'+t.dataset.simpan+'"]');const cfg={aktif:el.querySelector(':scope > label [data-f=aktif]').checked,kanal:{}};
 el.querySelectorAll('tr[data-k]').forEach(tr=>{const o={};tr.querySelectorAll('[data-f]').forEach(i=>{o[i.dataset.f]=i.type==='checkbox'?i.checked:i.type==='number'?Number(i.value):i.value});cfg.kanal[tr.dataset.k]=o});
 const r=await fetch('/api/bisnis',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:t.dataset.simpan,cfg})});document.getElementById('pesan').textContent=r.ok?'Tersimpan.':'Gagal menyimpan.';const buka=t.dataset.simpan;await muat();const d=document.querySelector('details[data-b="'+buka+'"]');if(d)d.open=true});
-const fa=document.getElementById('liApp');if(fa)fa.onsubmit=async ev=>{ev.preventDefault();const r=await fetch('/api/linkedin/aplikasi',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(fa)))});document.getElementById('pesan').textContent=r.ok?'Aplikasi LinkedIn tersimpan.':'Gagal menyimpan aplikasi.';muat()}}
+document.querySelectorAll('details[data-p]').forEach(d=>d.ontoggle=()=>{BUKA[d.dataset.p]=d.open});
+document.querySelectorAll('[data-salin]').forEach(t=>t.onclick=async()=>{try{await navigator.clipboard.writeText(t.dataset.salin);t.textContent='Tersalin'}catch{const r=document.createRange();r.selectNodeContents(t.previousElementSibling);const s=getSelection();s.removeAllRanges();s.addRange(r);t.textContent='Pilih, lalu salin'}setTimeout(()=>{t.textContent='Salin'},2500)});
+document.querySelectorAll('form[data-aplikasi]').forEach(fa=>fa.onsubmit=async ev=>{ev.preventDefault();const p=fa.dataset.aplikasi,P=PENYEDIA[p],t=fa.querySelector('button');t.disabled=true;
+const r=await fetch('/api/'+p+'/aplikasi',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(fa)))}).catch(()=>null);t.disabled=false;
+if(!r||!r.ok){document.getElementById('pesan').textContent='';fa.querySelector('.peringatan')?.remove();fa.insertAdjacentHTML('beforeend','<div class="peringatan" role="alert">'+(r&&r.status===401?'Sesi habis, masuk lagi.':r?'ID berupa angka dan secret disalin utuh tanpa spasi. Periksa lagi isiannya.':'Tidak ada jawaban dari server, coba lagi.')+'</div>');return}
+delete BUKA[p];document.getElementById('pesan').textContent='Kunci '+P.nama+' tersimpan. Tekan Sambungkan '+P.nama+'.';muat()})}
 document.getElementById('muatUlang').onclick=()=>{document.getElementById('pesan').textContent='';muat()};
 const atas=document.getElementById('atas');atas.onclick=()=>scrollTo({top:0,behavior:'smooth'});addEventListener('scroll',()=>{atas.style.display=scrollY>400?'block':'none'},{passive:true});
 document.getElementById('keluar').onclick=async()=>{await fetch('/api/keluar',{method:'POST'});location.href='/masuk'};
+const baru=new URLSearchParams(location.search).get('tersambung');if(PENYEDIA[baru]){document.getElementById('pesan').textContent=PENYEDIA[baru].nama+' tersambung.';history.replaceState(null,'','/portal')}
 muat();
 </script></body></html>`;
 }
