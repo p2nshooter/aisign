@@ -1,8 +1,9 @@
 name: Film engine
 # Makes original films with THIS repository's free Workers AI allocation (script + pictures), Piper TTS on the runner
 # (voice), ffmpeg on the runner (assembly), and uploads them straight to this repository's own YouTube channel.
-# When the free Workers AI allocation is used up, scripts and pictures come from a private notebook on Kaggle's free GPU
-# (this repository's own KAGGLE_API_TOKEN). No database: R2 bucket aisign-film holds only checkpoints and a small job log. A stopped film continues the next run.
+# Long films (owner, 28 Dec 2026: every film on Google Colab, free, fully automatic): script, pictures and moving clips are
+# made on the free Google Colab GPU of this channel's own Google account (one refresh token for YouTube and Colab), with
+# Kaggle's free GPU as the reserve. No database: R2 bucket aisign-film holds only checkpoints and a small job log. A stopped film continues the next run.
 on:
   schedule:
     - cron: "15 2 * * *"
@@ -38,7 +39,7 @@ concurrency:
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 350
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -53,6 +54,10 @@ jobs:
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      COLAB_CLIENT_ID: ${{ secrets.COLAB_CLIENT_ID }}
+      COLAB_CLIENT_SECRET: ${{ secrets.COLAB_CLIENT_SECRET }}
+      COLAB_REFRESH_TOKEN: ${{ secrets.COLAB_REFRESH_TOKEN }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
@@ -85,8 +90,13 @@ jobs:
           done
       - name: Kaggle client (used only when the free Workers AI allocation is used up)
         run: python3 -m pip install -q "kaggle>=2.2" && echo "kaggle client ready"
+      - name: Google Colab client (official)
+        run: python3 -m pip install -q "google-colab-cli==0.8.1" && echo "colab client ready"
       - name: Make, check and upload
         run: node film/film.mjs
+      - name: Close the Colab runtime if this run was stopped halfway
+        if: always()
+        run: python3 film/colab_run.py close || true
       - name: Keep the newest film as a run artifact (3 days)
         if: always()
         uses: actions/upload-artifact@v4

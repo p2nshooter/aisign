@@ -1,5 +1,7 @@
-# Long film (about 10 minutes) on a free Kaggle GPU (T4 x2), pushed by film/kaggle.mjs. Open models only:
-#   script: Qwen2.5-7B-Instruct (Apache-2.0), outline first, then each chapter
+# Long film (about 10 minutes) on a free GPU, started by film/kaggle.mjs. Open models only:
+#   Google Colab (one T4): the script is written by Gemma 3 12B through Ollama, which fits one T4
+#   Kaggle (T4 x2): the script is written by Qwen2.5-7B-Instruct (Apache-2.0)
+#   script: outline first, then each chapter
 #   pictures: SDXL base 1.0 (CreativeML Open RAIL++-M) · moving clips: LTX-Video image to video, about 4 seconds, 1024x576
 #   series: a story of about an hour is planned once as parts of about 10 minutes; each run writes the next part
 #   motion director: a separate pass plans one camera move per beat (direction, focus point, speed) that follows on
@@ -25,18 +27,46 @@ def parse(t):
         except Exception: pass
     return None
 
-from transformers import AutoTokenizer, AutoModelForCausalLM
-tok = AutoTokenizer.from_pretrained('Qwen/Qwen2.5-7B-Instruct')
-llm = AutoModelForCausalLM.from_pretrained('Qwen/Qwen2.5-7B-Instruct', dtype=torch.float16, device_map='auto')
-def ask(system, user, tokens, temp=0.7):
-    for attempt in range(3):
-        prompt = tok.apply_chat_template([{'role': 'system', 'content': system}, {'role': 'user', 'content': user}], add_generation_prompt=True, tokenize=False)
-        enc = tok(prompt, return_tensors='pt').to(llm.device)
-        with torch.no_grad():
-            o = llm.generate(**enc, max_new_tokens=tokens, do_sample=True, temperature=temp if attempt == 0 else 0.55, top_p=0.9, pad_token_id=tok.eos_token_id)
-        p = parse(tok.decode(o[0][enc['input_ids'].shape[1]:], skip_special_tokens=True))
-        if p: return p
-    return None
+ONE = torch.cuda.device_count() < 2   # Google Colab: one T4 and about 12 GB of memory
+if ONE:
+    import urllib.request
+    def sh(c): subprocess.run(c, shell=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    sh('command -v zstd || (apt-get update -qq && apt-get install -y -qq zstd)')
+    sh('command -v ollama || (curl -fsSL https://ollama.com/install.sh | sh)')
+    os.environ.update(OLLAMA_MODELS='/content/ollama', OLLAMA_KEEP_ALIVE='30m', OLLAMA_CONTEXT_LENGTH='8192')
+    srv = subprocess.Popen(['ollama', 'serve'], stdout=open('/tmp/ollama.log', 'w'), stderr=subprocess.STDOUT)
+    for _ in range(90):
+        try: urllib.request.urlopen('http://127.0.0.1:11434/api/tags', timeout=5); break
+        except Exception: time.sleep(2)
+    MODEL = None
+    for m in ('gemma3:12b', 'qwen2.5:7b'):
+        try: sh(f'ollama pull {m}'); MODEL = m; break
+        except Exception: log('model not available:', m)
+    if not MODEL: raise SystemExit('no writing model could be downloaded')
+    log('writing model ready:', MODEL)
+    def ask(system, user, tokens, temp=0.7):
+        for attempt in range(3):
+            body = {'model': MODEL, 'stream': False, 'format': 'json', 'options': {'num_predict': int(tokens * 1.5), 'temperature': temp if attempt == 0 else 0.55, 'top_p': 0.9},
+                    'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}]}
+            try:
+                with urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:11434/api/chat', json.dumps(body).encode(), {'content-type': 'application/json'}), timeout=900) as r:
+                    p = parse(json.load(r)['message']['content'])
+                if p: return p
+            except Exception as e: log('writing model:', type(e).__name__)
+        return None
+else:
+    from transformers import AutoTokenizer, AutoModelForCausalLM
+    tok = AutoTokenizer.from_pretrained('Qwen/Qwen2.5-7B-Instruct')
+    llm = AutoModelForCausalLM.from_pretrained('Qwen/Qwen2.5-7B-Instruct', dtype=torch.float16, device_map='auto')
+    def ask(system, user, tokens, temp=0.7):
+        for attempt in range(3):
+            prompt = tok.apply_chat_template([{'role': 'system', 'content': system}, {'role': 'user', 'content': user}], add_generation_prompt=True, tokenize=False)
+            enc = tok(prompt, return_tensors='pt').to(llm.device)
+            with torch.no_grad():
+                o = llm.generate(**enc, max_new_tokens=tokens, do_sample=True, temperature=temp if attempt == 0 else 0.55, top_p=0.9, pad_token_id=tok.eos_token_id)
+            p = parse(tok.decode(o[0][enc['input_ids'].shape[1]:], skip_special_tokens=True))
+            if p: return p
+        return None
 
 plans = {}
 for job in JOBS:
@@ -122,7 +152,10 @@ Return JSON only: {{"shots": [{len(idx)} items: {{"move": "...", "focus": [0.5, 
     d = OUT / job['id']; d.mkdir(exist_ok=True)
     (d / 'plan.json').write_text(json.dumps(outline))
     log(job['id'], 'script:', outline['title'], len(beats), 'beats', sum(len(b['narration'].split()) for b in beats), 'words')
-del llm; gc.collect(); torch.cuda.empty_cache()
+if ONE:
+    srv.terminate(); srv.wait(60); subprocess.run('rm -rf /content/ollama', shell=True)
+else: del llm
+gc.collect(); torch.cuda.empty_cache()
 
 def prompt_of(job, p, b):
     looks = ' '.join(c['look'] + '.' for c in job['cast'] if c['key'].lower() in b['visual'].lower())
@@ -147,6 +180,7 @@ def work(g):
         try:
             img = pipes[g](prompt=pr, negative_prompt=neg, width=1344, height=768, num_inference_steps=30, guidance_scale=6.5, generator=torch.Generator(f'cuda:{g}').manual_seed(seed)).images[0]
             img.save(path)
+            if t % 10 == 9: log('pictures:', t + 1, 'of', len(tasks))
         except Exception: traceback.print_exc()
 th = [threading.Thread(target=work, args=(g,)) for g in range(len(pipes))]; [x.start() for x in th]; [x.join() for x in th]
 log('pictures done:', len(tasks))
@@ -169,12 +203,18 @@ WK = Path('/kaggle/working/clipwork'); WK.mkdir(exist_ok=True)
 if clipjobs:
     # prompt embeddings once with the big text encoder; the clips themselves are made by one separate process per GPU,
     # so a GPU error in one clip cannot stop the others, and a stopped worker is started again for what is left
-    base = LTXImageToVideoPipeline.from_pretrained('Lightricks/LTX-Video', torch_dtype=torch.float16)
-    base.enable_model_cpu_offload(gpu_id=0)
+    if ONE:   # the text encoder alone, straight to the GPU: Colab has too little memory for the whole pipeline at once
+        from transformers import AutoTokenizer, T5EncoderModel
+        te = T5EncoderModel.from_pretrained('Lightricks/LTX-Video', subfolder='text_encoder', dtype=torch.float16, device_map={'': 0})
+        base = LTXImageToVideoPipeline.from_pretrained('Lightricks/LTX-Video', text_encoder=te, tokenizer=AutoTokenizer.from_pretrained('Lightricks/LTX-Video', subfolder='tokenizer'), transformer=None, vae=None, torch_dtype=torch.float16)
+        del te
+    else:
+        base = LTXImageToVideoPipeline.from_pretrained('Lightricks/LTX-Video', torch_dtype=torch.float16)
+        base.enable_model_cpu_offload(gpu_id=0)
     embs = []
     with torch.no_grad():
         for (_, _, pr) in clipjobs:
-            embs.append([t.to('cpu') for t in base.encode_prompt(pr, CNEG, do_classifier_free_guidance=True, device=base._execution_device)])
+            embs.append([t.to('cpu') for t in base.encode_prompt(pr, CNEG, do_classifier_free_guidance=True, device='cuda:0' if ONE else base._execution_device)])
     del base; gc.collect(); torch.cuda.empty_cache()
     torch.save({'jobs': clipjobs, 'embs': embs}, WK / 'clips.pt')
     (WK / 'worker.py').write_text("""

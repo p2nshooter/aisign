@@ -1,7 +1,7 @@
 # Pushes film/kaggle_gen.py to a private Kaggle GPU session, waits for it, and downloads its pictures and scripts.
 # Usage: python3 kaggle_run.py <key> <jobs.json> <out dir> [generator.py]
 # Uses only this repository's own KAGGLE_API_TOKEN (or KAGGLE_USERNAME + KAGGLE_KEY). The token is never printed.
-import base64, json, os, re, sys, tempfile, time
+import base64, json, os, re, signal, sys, tempfile, time
 from pathlib import Path
 
 key, jobs_file, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -30,7 +30,7 @@ work = Path(tempfile.mkdtemp())
     'dataset_sources': [], 'kernel_sources': [], 'competition_sources': [], 'model_sources': [],
 }))
 # One Kaggle account is shared by several channels and allows 2 GPU sessions at a time: wait for a free slot.
-start_by = time.time() + float(os.environ.get('KAGGLE_SLOT_WAIT_MIN', '120')) * 60
+start_by = time.time() + float(os.environ.get('KAGGLE_SLOT_WAIT_MIN', '10')) * 60
 while True:
     res = api.kernels_push(str(work))
     err = getattr(res, 'error', None)
@@ -42,7 +42,18 @@ while True:
 ref = f'{user}/{slug}'
 print('kaggle: session started (private notebook)', flush=True)
 
-limit = time.time() + float(os.environ.get('KAGGLE_WAIT_MIN', '240')) * 60
+# A session that stays queued holds one of the account's two GPU slots for 12 hours and stops every other engine that
+# shares the account (26-28 Dec 2026). Kaggle has no cancel call, so a session that has not started in time is deleted.
+def drop(why):
+    try: api.kernels_delete(ref, no_confirm=True); print(f'kaggle: {why}; the waiting session was removed', flush=True)
+    except BaseException as e: print(f'kaggle: {why}; removing the session failed ({type(e).__name__})', flush=True)
+def stopped(*_):
+    if last in (None, 'queued', 'unknown'): drop('this run was stopped')
+    raise SystemExit(1)
+signal.signal(signal.SIGTERM, stopped); signal.signal(signal.SIGINT, stopped)
+
+limit = time.time() + float(os.environ.get('KAGGLE_WAIT_MIN', '110')) * 60
+queue_until = time.time() + float(os.environ.get('KAGGLE_QUEUE_MIN', '45')) * 60
 last = None
 while True:
     time.sleep(60)
@@ -55,6 +66,8 @@ while True:
     if status != last: print(f'kaggle: {status}', flush=True); last = status
     if status in ('complete', 'error', 'cancelacknowledged', 'cancelrequested'):
         break
+    if status in ('queued', 'unknown') and time.time() > queue_until:
+        drop('no free GPU within the waiting time'); raise SystemExit(2)
     if time.time() > limit: raise SystemExit('kaggle: the GPU session took too long; the pictures it makes are not used this run')
 Path(out_dir).mkdir(parents=True, exist_ok=True)
 api.kernels_output(ref, out_dir, quiet=True)
