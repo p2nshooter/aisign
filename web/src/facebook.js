@@ -5,10 +5,12 @@
  *              1. tombol Sambungkan Facebook (FACEBOOK_APP_ID + FACEBOOK_APP_SECRET): pemilik memilih Halamannya sendiri;
  *              2. secret FACEBOOK_PAGE_ACCESS_TOKEN (token Halaman, atau token pengguna/System User yang punya Halaman);
  *              3. token System User yang sama dengan Instagram (INSTAGRAM_ACCESS_TOKEN) bila izin Halamannya ikut dicentang.
- *   Halaman    setiap situs memakai satu Halaman: pilihan di portal (`org` = ID Halaman) atau `fb` di bisnis.js
+ *   Halaman    dipilih sendiri: pilihan di portal (`org`), `fb` di bisnis.js (wajib, mis. Media Bahari → media.bahari), Halaman yang
+ *              namanya menyebut situs itu, atau acak di antara Halaman yang tidak dikhususkan untuk situs lain
  *   posting    dengan gambar → foto di Halaman; tanpa gambar, atau `bentuk: 'tautan'` (berita) → posting dengan kartu tautan
  */
-import { aplikasi, baca, tulis, isi, sha256, Galat, susun } from './kunci.js';
+import { aplikasi, baca, tulis, isi, sha256, cocokNama, undi, Galat, susun } from './kunci.js';
+import { BISNIS } from './bisnis.js';
 import { jawaban as jwb, periksaSigned, GRAPH_FB } from './meta.js';
 
 const SIMPAN = 'private/oauth/facebook.json';
@@ -26,19 +28,25 @@ export async function daftarHalaman(at, f = fetch, ujung = '') {
   return me.id && me.category ? [{ id: String(me.id), nama: String(me.name ?? ''), token: at }] : [];
 }
 
-/** Halaman yang dipilih situs ini; tidak pernah ditebak, supaya promosi situs lain tidak tercampur di Halaman yang sama. */
-export const halamanSitus = (b, kc, daftar = []) => { const id = String(kc?.org || b?.fb || ''); return (id && daftar.find((x) => x.id === id)) || null; };
+/** Halaman untuk situs ini. */
+export function halamanSitus(b, kc, daftar = []) {
+  const id = String(kc?.org || b?.fb || '');
+  if (id) return daftar.find((x) => x.id === id) ?? null;
+  const khusus = new Set(BISNIS.map((x) => x.fb).filter(Boolean));
+  const bebas = daftar.filter((x) => !khusus.has(x.id));
+  return cocokNama(b, bebas) ?? bebas[undi(b.id, bebas.length || 1)] ?? null;
+}
 
 export async function keadaan(env, b, kc) {
   const [c, app] = [await baca(env.STORE, SIMPAN), await aplikasi(env, 'facebook', b)];
   const daftar = c?.halaman ?? [];
   const h = halamanSitus(b, kc, daftar);
-  return { aplikasi: Boolean(app.id && app.secret) || Boolean(daftar.length), oauth: Boolean(app.id && app.secret), tersambung: Boolean(h), expires_at: null, perbarui: true, akun: h?.nama ?? '', pilihan: daftar.map(({ id, nama }) => ({ id, nama })), catatan: daftar.length && !h ? 'Pilih Halaman untuk situs ini.' : '' };
+  return { aplikasi: Boolean(app.id && app.secret) || Boolean(daftar.length), oauth: Boolean(app.id && app.secret), tersambung: Boolean(h), expires_at: null, perbarui: true, akun: h?.nama ?? '', pilihan: daftar.map(({ id, nama }) => ({ id, nama })), catatan: '' };
 }
 export async function masalah(env, b, kc) {
   const c = await baca(env.STORE, SIMPAN);
-  if (!c?.halaman?.length) return 'Tekan Sambungkan Facebook, lalu pilih Halamannya.';
-  return halamanSitus(b, kc, c.halaman) ? null : 'Pilih Halaman Facebook untuk situs ini.';
+  if (!c?.halaman?.length) return 'Tekan Sambungkan Facebook.';
+  return halamanSitus(b, kc, c.halaman) ? null : `Halaman ${b.fb ? b.nama : 'untuk promosi'} belum ikut disambungkan.`;
 }
 
 /** Setiap cron: daftar Halaman dibaca ulang paling sering 6 jam sekali, atau segera bila secret-nya berganti. */
@@ -70,7 +78,7 @@ export async function simpanSambungan(env, b, tok, f = fetch, now = Date.now()) 
 /** Kirim satu konten ke Halaman. Teks paling panjang 5.000 karakter (aisign membatasi), tagar paling banyak 5. */
 export async function kirim(env, b, kc, item, f = fetch) {
   const h = halamanSitus(b, kc, (await baca(env.STORE, SIMPAN))?.halaman);
-  if (!h) throw new Galat('Pilih Halaman Facebook untuk situs ini di portal.');
+  if (!h) throw new Galat('Halaman Facebook untuk situs ini belum disambungkan.');
   const gambar = item.bentuk !== 'tautan' && /^https:\/\//.test(item.gambar || '');
   const body = gambar
     ? new URLSearchParams({ url: item.gambar, caption: susun(item, 5000, 5), access_token: h.token })

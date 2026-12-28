@@ -40,14 +40,13 @@ test('Instagram: token System User menjangkau beberapa akun; setiap situs memaka
   assert.equal(await Instagram.rawatToken(env, null, f), 'ok');
   assert.deepEqual(JSON.parse(env.STORE.m.get(IG)).akun, AKUN);
   assert.equal(await Instagram.masalah(env, MUSEUM, {}), null);
-  assert.match(await Instagram.masalah(env, RUBIY, {}), /Pilih akun/);
-  assert.equal(await Instagram.masalah(env, RUBIY, { org: '111' }), null);
+  assert.equal(await Instagram.masalah(env, RUBIY, {}), null); // akunnya dipilih sendiri
   assert.deepEqual(await Instagram.kirim(env, MUSEUM, {}, item, f, tanpaTunggu), { urn: 'p9', url: 'https://www.instagram.com/p/x/' });
   assert.ok(f.calls.every((c) => c.url.startsWith('https://graph.facebook.com/')));
   assert.ok(f.calls.find((c) => c.url.endsWith('/1789/media')).body.includes('image_url='));
   await Instagram.kirim(env, RUBIY, { org: '111' }, item, f, tanpaTunggu);
   assert.ok(f.calls.some((c) => c.url.endsWith('/111/media_publish')));
-  await assert.rejects(Instagram.kirim(env, RUBIY, {}, item, f, tanpaTunggu), /Pilih akun/);
+  assert.equal(Instagram.akunSitus({ id: 'baru', nama: 'Situs baru', situs: ['baru.id'] }, {}, AKUN), Instagram.akunSitus({ id: 'baru', nama: 'Situs baru', situs: ['baru.id'] }, {}, AKUN)); // acak, tetapi tetap
   assert.ok(!JSON.stringify(await Instagram.keadaan(env, MUSEUM, {})).includes('EAA')); // token tidak pernah keluar ke portal
 });
 
@@ -74,16 +73,16 @@ test('Halaman Facebook: daftar dari token, dipilih per situs, foto bila ada gamb
   const env = { STORE: toko(), FACEBOOK_PAGE_ACCESS_TOKEN: 'EAApengguna' };
   const f = palsu((u) => (u.includes('/me/accounts?') ? [200, { data: [{ id: '555', name: 'AXTO', access_token: 'EAAh1' }, { id: '777', name: 'Rubiy', access_token: 'EAAh2' }] }] : u.endsWith('/photos') ? [200, { id: 'ph1', post_id: '555_1' }] : [200, { id: '777_2' }]));
   assert.equal(await Facebook.rawatToken(env, null, f), 'ok');
-  assert.match(await Facebook.masalah(env, MUSEUM, {}), /Pilih Halaman/);
-  assert.equal(await Facebook.masalah(env, MUSEUM, { org: '555' }), null);
-  assert.equal((await Facebook.kirim(env, MUSEUM, { org: '555' }, item, f)).url, 'https://www.facebook.com/555_1');
-  assert.equal((await Facebook.kirim(env, RUBIY, { org: '777' }, { teks: 'Halo', tautan: 'https://rubiy.de' }, f)).urn, '777_2');
+  assert.equal(await Facebook.masalah(env, MUSEUM, {}), null); // Halaman yang namanya menyebut situsnya
+  assert.match(await Facebook.masalah(env, bisnisDari('mediabahari'), {}), /Halaman Media Bahari belum/); // yang wajib tidak pernah diganti Halaman lain
+  assert.equal((await Facebook.kirim(env, MUSEUM, {}, item, f)).url, 'https://www.facebook.com/555_1');
+  assert.equal((await Facebook.kirim(env, RUBIY, {}, { teks: 'Halo', tautan: 'https://rubiy.de' }, f)).urn, '777_2');
   assert.ok(f.calls.find((c) => c.url.endsWith('/777/feed')).body.includes('link=https'));
   assert.ok(f.calls.find((c) => c.url.endsWith('/777/feed')).body.includes('EAAh2'));
   const k = await Facebook.keadaan(env, MUSEUM, { org: '555' });
   assert.deepEqual([k.tersambung, k.akun, k.pilihan], [true, 'AXTO', [{ id: '555', nama: 'AXTO' }, { id: '777', nama: 'Rubiy' }]]);
   assert.ok(!JSON.stringify(k).includes('EAA'));
-  await assert.rejects(Facebook.kirim(env, MUSEUM, {}, item, f), /Pilih Halaman/);
+  assert.equal(Facebook.halamanSitus(MUSEUM, {}, [{ id: '1515930731606160', nama: 'Media Bahari' }]), null); // promosi tidak masuk Halaman berita
   const panggilan = f.calls.length;
   assert.equal(await Facebook.rawatToken(env, null, f), 'ok'); // daftar tidak dibaca ulang sebelum 6 jam
   assert.equal(f.calls.length, panggilan);
@@ -108,7 +107,7 @@ test('Ayrshare: satu permintaan untuk beberapa platform, batas teks per platform
   assert.equal(f.calls.filter((c) => c.url.endsWith('/user')).length, 1);
   const kc = { tujuan: ['bluesky', 'threads', 'pinterest', 'linkedin'] };
   assert.equal(await Ayrshare.masalah(env, MUSEUM, kc, now), null);
-  assert.match(await Ayrshare.masalah(env, MUSEUM, { tujuan: [] }, now), /Centang/);
+  assert.match(await Ayrshare.masalah(env, MUSEUM, { tujuan: [] }, now), /jalur sendiri/);
   const r = await Ayrshare.kirim(env, MUSEUM, kc, { ...item, teks: 'Panjang sekali. '.repeat(60) }, f, null, now);
   assert.equal(r.url, 'https://bsky.app/p/1');
   assert.deepEqual(r.rincian.map((x) => `${x.platform}:${x.status}`), ['bluesky:terbit', 'threads:gagal']);

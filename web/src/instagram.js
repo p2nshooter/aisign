@@ -4,12 +4,12 @@
  *   token      secret INSTAGRAM_ACCESS_TOKEN. Token „System User“ (diawali EAA) tidak kedaluwarsa dan menjangkau setiap akun
  *              Instagram yang ditugaskan kepadanya di Meta Business; token Instagram Login (diawali IG) satu akun, 60 hari,
  *              diperbarui otomatis.
- *   akun       setiap situs memakai satu akun: pilihan di portal (`org` = ID akun), atau `ig` di bisnis.js. Daftar akunnya
- *              diperbarui cron dan disimpan di R2 private/oauth/instagram.json.
+ *   akun       dipilih sendiri: pilihan di portal (`org`), `ig` di bisnis.js, akun yang namanya menyebut situs itu, atau acak
+ *              (tetap sama untuk situs yang sama). Daftar akunnya diperbarui cron dan disimpan di R2 private/oauth/instagram.json.
  *   posting    Instagram tidak menerima posting teks saja: setiap konten wajib punya gambar JPEG https.
  *              Batas Meta: 100 posting lewat API per akun per 24 jam (content_publishing_limit).
  */
-import { aplikasi, baca, tulis, isi, sha256, Galat, susun, tidur } from './kunci.js';
+import { aplikasi, baca, tulis, isi, sha256, cocokNama, undi, Galat, susun, tidur } from './kunci.js';
 import { jawaban as jwb, periksaSigned, tungguSiap, GRAPH_FB } from './meta.js';
 
 const GRAPH_IG = 'https://graph.instagram.com/v26.0';
@@ -42,23 +42,24 @@ export async function daftarAkun(at, f = fetch) {
   const semua = [...(s.assigned_instagram_accounts?.data ?? []), ...(h.data ?? []).map((x) => x.instagram_business_account).filter(Boolean)];
   return [...new Map(semua.map((x) => [String(x.id), { id: String(x.id), nama: `@${x.username ?? ''}` }])).values()];
 }
-/** Akun situs ini di antara akun yang terjangkau: pilihan portal, akun bawaan di bisnis.js, atau satu-satunya akun. */
+/** Akun situs ini di antara akun yang terjangkau. */
 export function akunSitus(b, kc, daftar = []) {
+  if (!daftar.length) return null;
   const ig = String(b.ig ?? '').toLowerCase();
-  return daftar.find((x) => kc?.org && x.id === String(kc.org)) ?? (kc?.org ? null : (ig ? daftar.find((x) => x.nama.toLowerCase() === ig) : null)) ?? null;
+  return daftar.find((x) => kc?.org && x.id === String(kc.org)) ?? daftar.find((x) => ig && x.nama.toLowerCase() === ig) ?? cocokNama(b, daftar) ?? daftar[undi(b.id, daftar.length)];
 }
 
 export async function keadaan(env, b, kc) {
   const tok = await token(env);
   const pilihan = tok?.akun ?? [];
   const a = akunSitus(b, kc, pilihan);
-  return { aplikasi: Boolean(tok?.access_token), tersambung: Boolean(tok?.access_token && a), expires_at: tok?.expires_at ?? null, perbarui: true, akun: a?.nama ?? '', pilihan, catatan: tok?.access_token && !a ? (pilihan.length ? 'Pilih akun Instagram untuk situs ini.' : 'Daftar akun sedang dibaca; muat ulang sebentar lagi.') : '' };
+  return { aplikasi: Boolean(tok?.access_token), tersambung: Boolean(tok?.access_token && a), expires_at: tok?.expires_at ?? null, perbarui: true, akun: a?.nama ?? '', pilihan, catatan: tok?.access_token && !a ? 'Daftar akun sedang dibaca; muat ulang sebentar lagi.' : '' };
 }
 export async function masalah(env, b, kc, now = Date.now()) {
   const tok = await token(env);
   if (!tok?.access_token) return 'Secret INSTAGRAM_ACCESS_TOKEN belum ada.';
   if (tok.expires_at && tok.expires_at <= now) return 'Token Instagram sudah habis — buat token baru.';
-  if (!akunSitus(b, kc, tok.akun)) return 'Pilih akun Instagram untuk situs ini.';
+  if (!akunSitus(b, kc, tok.akun)) return 'Daftar akun Instagram sedang dibaca.';
   return null;
 }
 
@@ -99,7 +100,7 @@ export async function kirim(env, b, kc, item, f = fetch, tunggu = tidur) {
   const at = tok.access_token;
   const H = host(at);
   const a = akunSitus(b, kc, tok.akun?.length ? tok.akun : await daftarAkun(at, f));
-  if (!a) throw new Galat('Pilih akun Instagram untuk situs ini di portal.');
+  if (!a) throw new Galat('Belum ada akun Instagram yang terjangkau token ini.');
   const body = new URLSearchParams({ image_url: item.gambar, caption: susun(item, 2200, 5), access_token: at, ...(item.alt ? { alt_text: String(item.alt).slice(0, 1000) } : {}) });
   const wadah = await jawaban(await f(`${H}/${a.id}/media`, { method: 'POST', body }), 'wadah');
   await tungguSiap(async () => {

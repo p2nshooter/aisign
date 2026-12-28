@@ -162,10 +162,10 @@ test('Threads: pencabutan dan hapus data hanya dengan tanda tangan Meta yang sah
   assert.equal(S.m.has(TOKEN_TH), false);
 });
 
-test('Pinterest: pin gambar ke papan pilihan, papan pertama, atau papan baru; token diperbarui', async () => {
+test('Pinterest: pin gambar ke papan pilihan, papan bernama situsnya, atau papan baru; token diperbarui', async () => {
   const S = r2(); const env = { STORE: S, PINTEREST_APP_ID_RUBIY: '1234567', PINTEREST_APP_SECRET_RUBIY: RAHASIA }; const now = Date.parse('2027-02-01T00:00:00Z');
   set(S, TOKEN_PIN, { access_token: 'tok', refresh_token: 'segar', expires_at: now + 5 * HARI });
-  let papan = [{ id: '11' }]; const badan = [];
+  let papan = [{ id: '10', name: 'Lain' }, { id: '11', name: 'Rubiy · Art for your walls' }]; const badan = [];
   const f = async (url, init = {}) => {
     url = String(url);
     if (url.endsWith('/oauth/token')) { assert.equal(init.headers.authorization, `Basic ${btoa(`1234567:${RAHASIA}`)}`); assert.equal(init.body.get('refresh_token'), 'segar'); return J({ access_token: 'baru', refresh_token: 'segar2', expires_in: 2_592_000 }); }
@@ -210,8 +210,9 @@ test('Pinterest: tersambung sendiri dari ID + secret; tanpa 2FA alasannya tampil
   const k = await Pinterest.keadaan(env, LUAJA);
   assert.deepEqual([k.tersambung, k.akun, k.pilihan, k.perbarui, k.catatan], [true, '@luaja', [{ id: '5', nama: 'Deutsch' }], true, '']);
   assert.equal(await Pinterest.masalah(env, LUAJA, {}, now + 40 * 60_000), null);
-  // situs lain tidak ikut tersambung
-  assert.equal((await Pinterest.keadaan(env, RUBIY)).tersambung, false);
+  // situs promosi lain ikut memakai sambungan itu (tidak perlu disambungkan satu per satu); situs berita tidak
+  assert.deepEqual([(await Pinterest.keadaan(env, RUBIY)).tersambung, (await Pinterest.keadaan(env, RUBIY)).dari], [true, 'luaja.com']);
+  assert.equal((await Pinterest.keadaan(env, bisnisDari('mediabahari'))).tersambung, false);
   assert.equal(await Pinterest.rawatToken(env, LUAJA, f, now + 25 * HARI), 'diperbarui');
 });
 
@@ -219,5 +220,5 @@ test('tanpa kunci ada petunjuknya, dan perawatan tidak memanggil siapa pun', asy
   const env = { STORE: r2() };
   assert.match(await Threads.masalah(env, MUSEUM), /THREADS_APP_ID/);
   assert.match(await Pinterest.masalah(env, RUBIY), /ID dan secret aplikasi Pinterest/);
-  assert.deepEqual(await Pusat.rawat(env, async () => { throw new Error('tidak boleh memanggil'); }), { instagram: 'tidak_tersambung', facebook: 'tidak_tersambung', ayrshare: 'tidak_tersambung' });
+  assert.deepEqual(await Pusat.rawat(env, async () => { throw new Error('tidak boleh memanggil'); }), { instagram: 'tidak_tersambung', facebook: 'tidak_tersambung', ayrshare: 'tidak_tersambung', buffer: 'tidak_tersambung' });
 });
