@@ -22,7 +22,7 @@ async function jawaban(r, tahap, pasti = true) {
   return j;
 }
 
-async function aplikasi(env) { const k = await baca(env.STORE, KRED); return { id: k?.threads?.app_id ?? '', secret: k?.threads?.app_secret ?? '' }; }
+async function aplikasi(env) { const k = await baca(env.STORE, KRED); return { id: String(env.THREADS_APP_ID ?? '').trim() || (k?.threads?.app_id ?? ''), secret: String(env.THREADS_APP_SECRET ?? '').trim() || (k?.threads?.app_secret ?? '') }; }
 /** Simpan ID dan secret aplikasi Threads (digabung; kunci platform lain tidak disentuh). */
 export async function simpanAplikasi(env, { id, rahasia }) {
   const app_id = String(id ?? '').replace(/\D/g, '').slice(0, 30);
@@ -109,6 +109,10 @@ export async function periksaPermintaan(env, signed) {
 /** Hapus sambungan Threads (satu-satunya data akun yang disimpan) dan catat kode konfirmasinya. */
 export async function cabut(env, now = Date.now()) {
   await env.STORE.delete(TOKEN);
+  return catatHapus(env, now);
+}
+/** Catat satu penghapusan data dan kembalikan kode konfirmasinya (dipakai juga oleh Instagram dan Facebook). */
+export async function catatHapus(env, now = Date.now()) {
   const kode = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
   await tulis(env.STORE, `aisign/threads-hapus/${kode}.json`, { at: new Date(now).toISOString() });
   return kode;
