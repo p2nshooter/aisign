@@ -32,7 +32,7 @@ on:
       - "film/**"
       - ".github/workflows/film.yml"
 permissions:
-  contents: read
+  contents: write # the film list (film/DAFTAR-FILM.md) is written back after every run
 concurrency:
   group: film
   cancel-in-progress: false
@@ -97,6 +97,15 @@ jobs:
       - name: Close the Colab runtime if this run was stopped halfway
         if: always()
         run: python3 film/colab_run.py close || true
+      - name: Film list of the channel
+        if: always() && github.ref_name == github.event.repository.default_branch
+        run: |
+          node film/daftar.mjs || exit 0
+          git config user.name film-engine && git config user.email film-engine@users.noreply.github.com
+          git add film/DAFTAR-FILM.md && git diff --cached --quiet && exit 0
+          git commit -qm "Daftar film diperbarui [skip ci]"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0; sleep $((i * 5)); done
+          echo "::warning::the film list could not be written back"
       - name: Keep the newest film as a run artifact (3 days)
         if: always()
         uses: actions/upload-artifact@v4

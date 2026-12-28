@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Runs a film generator on the free Google Colab GPU (T4) of this channel's own Google account, without a browser.
 # Usage: python3 colab_run.py <key> <jobs.json> <out dir> <generator.py>   |   python3 colab_run.py close
+#        (a generator without a folder lies next to this file)
 # Sign-in: this repository's own refresh token (YouTube and Colab in one grant): COLAB_* when set, else YOUTUBE_*.
 # The runtime comes from the official Colab API (scope "colaboratory"); Google's Colab CLI runs code and moves files.
 # Exit codes: 0 = output downloaded, 2 = no free Colab GPU right now, 1 = failed. Nothing secret is printed (public logs).
@@ -138,14 +139,14 @@ def main():
     key, jobs_file, out_dir, gen = sys.argv[1:5]
     minutes = int(os.environ.get('COLAB_MINUTES') or '170')
     sign_in(); open_runtime()
-    code = Path(__file__).with_name(gen).read_text().replace('__JOBS__', base64.b64encode(Path(jobs_file).read_bytes()).decode())
+    code = (Path(gen) if '/' in gen else Path(__file__).with_name(gen)).read_text().replace('__JOBS__', base64.b64encode(Path(jobs_file).read_bytes()).decode())
     Path('/tmp/film_gen.py').write_text(code)
     st, out = cli('upload', '-s', NAME, '/tmp/film_gen.py', '/content/film_gen.py')
     if st: print('colab: upload failed:', clean(out)[-300:]); return 1
     hf = os.environ.get('HF_TOKEN', '').strip()
     st, out = run_code(START.replace('HF\n', f"os.environ['HF_TOKEN'] = {hf!r}\n" if hf else '\n').replace('SECONDS', str(minutes * 60)))
     if '@@STARTED' not in out: print('colab: the generator did not start:', clean(out)[-400:]); return 1
-    print('colab: the film is being made (script, pictures, moving clips)', flush=True)
+    print(f'colab: {Path(gen).name} is running', flush=True)
     t0, bad, state, parts = time.time(), 0, 'running', []
     while time.time() - t0 < (minutes + 20) * 60:
         time.sleep(75)
