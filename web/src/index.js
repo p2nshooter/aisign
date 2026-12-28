@@ -124,7 +124,14 @@ export const PENYEDIA = {
     token: 'https://graph.threads.com/oauth/access_token',
     scope: 'threads_basic,threads_content_publish',
     redirect: (origin) => `${origin}/oauth/threads/callback`,
-    client: (k) => ({ id: k.threads?.app_id, secret: k.threads?.app_secret }),
+    client: (k, e = {}) => ({ id: String(e.THREADS_APP_ID ?? '').trim() || k.threads?.app_id, secret: String(e.THREADS_APP_SECRET ?? '').trim() || k.threads?.app_secret }),
+  },
+  instagram: {
+    authorize: 'https://www.instagram.com/oauth/authorize',
+    token: 'https://api.instagram.com/oauth/access_token',
+    scope: 'instagram_business_basic,instagram_business_content_publish',
+    redirect: (origin) => `${origin}/oauth/instagram/callback`,
+    client: (k, e = {}) => ({ id: String(e.INSTAGRAM_APP_ID ?? '').trim() || k.instagram?.app_id, secret: String(e.INSTAGRAM_APP_SECRET ?? '').trim() || k.instagram?.app_secret }),
   },
   linkedin: {
     authorize: 'https://www.linkedin.com/oauth/v2/authorization',
@@ -137,12 +144,12 @@ export const PENYEDIA = {
 /** Alamat kembali hanya ke situs milik pemilik (https) — bukan pengalihan terbuka. */
 export const kembaliSah = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(axto\.io|xaa\.es|aisign\.my\.id|luaja\.com|ulyah\.com|yapida\.sch\.id|xscan\.es|axto\.us|axto\.dev)$/.test(x.hostname); } catch { return false; } };
 
-async function kunciState(env) { const k = await readJSON(env.STORE, 'private/social-credentials.json'); return { k, rahasia: await sha256hex(`aisign-state|${k?.pinterest?.app_secret ?? ''}|${k?.threads?.app_secret ?? ''}`) }; }
+async function kunciState(env) { const k = await readJSON(env.STORE, 'private/social-credentials.json'); return { k, rahasia: await sha256hex(`aisign-state|${k?.pinterest?.app_secret ?? ''}|${k?.threads?.app_secret ?? ''}|${env.THREADS_APP_SECRET ?? ''}|${env.INSTAGRAM_APP_SECRET ?? ''}|${env.ADMIN_PASSWORD ?? ''}`) }; }
 
 async function oauthMulai(env, p, url) {
   const P = PENYEDIA[p];
   const { k, rahasia } = await kunciState(env);
-  const c = P?.client(k ?? {});
+  const c = P?.client(k ?? {}, env);
   if (!c?.id) return json({ error: 'kunci_belum_ada' }, 400);
   const kembali = url.searchParams.get('kembali');
   const isi = b64u(enc.encode(JSON.stringify({ p, kembali: kembali && kembaliSah(kembali) ? kembali : null, ts: Date.now() })));
@@ -162,18 +169,22 @@ async function oauthCallback(env, p, url, fetchImpl = fetch) {
   if (st.p !== p || Date.now() - st.ts > 15 * 60_000) return html(halamanPesan('Tautan izin kedaluwarsa — ulangi dari portal.'));
   const code = url.searchParams.get('code');
   if (!code) return html(halamanPesan(`Izin dibatalkan: ${url.searchParams.get('error_description') ?? url.searchParams.get('error') ?? '-'}`));
-  const c = P.client(k ?? {});
+  const c = P.client(k ?? {}, env);
   const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: P.redirect(url.origin) });
   const headers = { 'content-type': 'application/x-www-form-urlencoded' };
   if (P.basicAuth) headers.authorization = `Basic ${btoa(`${c.id}:${c.secret}`)}`;
   else { body.set('client_id', c.id); body.set('client_secret', c.secret); }
   const r = await fetchImpl(P.token, { method: 'POST', headers, body });
-  const t = await r.json().catch(() => ({}));
+  const j0 = await r.json().catch(() => ({}));
+  const t = Array.isArray(j0.data) ? (j0.data[0] ?? {}) : j0; // Instagram Login dapat menjawab { data: [ { access_token, user_id } ] }
   if (!r.ok || !t.access_token) return html(halamanPesan(`Penukaran kode gagal (${r.status}).`));
   const simpan = { access_token: t.access_token, refresh_token: t.refresh_token ?? null, scope: t.scope ?? P.scope, expires_at: t.expires_in ? Date.now() + t.expires_in * 1000 : null, user_id: t.user_id ?? null, ...(p === 'linkedin' ? { sub: await LI.ambilSub(fetchImpl, t.access_token) } : {}), at: new Date().toISOString() };
   // Threads: token pendek (1 jam) langsung ditukar menjadi 60 hari; bila gagal, cron menukarnya lagi (threads.js rawatToken)
   if (p === 'threads') simpan.expires_at ??= Date.now() + 3600_000;
-  await putJSON(env.STORE, `private/oauth/${p}.json`, p === 'threads' ? await Threads.tukarPanjang(env, simpan, fetchImpl).catch(() => simpan) : simpan);
+  // Instagram: token pendek (1 jam) juga langsung ditukar menjadi 60 hari
+  if (p === 'instagram') { simpan.expires_at ??= Date.now() + 3600_000; simpan.user_id = simpan.user_id == null ? null : String(simpan.user_id); }
+  const panjang = { threads: Threads.tukarPanjang, instagram: Instagram.tukarPanjang }[p];
+  await putJSON(env.STORE, `private/oauth/${p}.json`, panjang ? await panjang(env, simpan, fetchImpl).catch(() => simpan) : simpan);
   if (st.kembali) return Response.redirect(st.kembali, 302);
   return Response.redirect(`${url.origin}/portal?tersambung=${p}`, 302);
 }
@@ -182,6 +193,8 @@ import { impor } from './impor.js';
 import * as LI from './linkedin.js';
 import * as Pinterest from './pinterest.js';
 import * as Threads from './threads.js';
+import * as Instagram from './instagram.js';
+import * as Facebook from './facebook.js';
 import * as Pusat from './pusat.js';
 
 /* ─────────────────────────────────────────── Router ─────────────────────────────────────────── */
@@ -192,7 +205,7 @@ export default {
     const method = request.method;
     // autopost hub only (owner, 22 Dec 2026): the homepage is the admin sign-in with 2FA; nothing else is public
     if (p === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
-    let m = /^\/oauth\/(pinterest|threads|linkedin)\/(mulai|callback)$/.exec(p);
+    let m = /^\/oauth\/(pinterest|threads|linkedin|instagram)\/(mulai|callback)$/.exec(p);
     if (m) {
       if (m[2] === 'mulai') { if (!(await sesi(env, request))) return Response.redirect(`${url.origin}/masuk`, 302); return oauthMulai(env, m[1], url); }
       return oauthCallback(env, m[1], url);
@@ -204,6 +217,20 @@ export default {
       if (!(await Threads.periksaPermintaan(env, form?.get('signed_request')))) return json({ error: 'signed_request' }, 400);
       const kode = await Threads.cabut(env);
       return json(p !== '/oauth/threads/uninstall' ? { url: `${url.origin}/oauth/threads/hapus?kode=${kode}`, confirmation_code: kode } : { ok: true });
+    }
+    // Instagram dan Facebook: pencabutan izin / penghapusan data dari Meta, signed_request diperiksa dengan secret aplikasinya
+    const mc = /^\/oauth\/(instagram|facebook)\/(uninstall|hapus|delete)$/.exec(p);
+    if (mc && method === 'POST') {
+      const A = { instagram: Instagram, facebook: Facebook }[mc[1]];
+      const form = await request.formData().catch(() => null);
+      if (!(await A.periksaPermintaan(env, form?.get('signed_request')))) return json({ error: 'signed_request' }, 400);
+      await A.cabut(env);
+      const kode = await Threads.catatHapus(env);
+      return json(mc[2] !== 'uninstall' ? { url: `${url.origin}/oauth/${mc[1]}/hapus?kode=${kode}`, confirmation_code: kode } : { ok: true });
+    }
+    if (mc) {
+      const c = await Threads.catatanHapus(env, url.searchParams.get('kode') ?? '');
+      return html(halamanPesan(c ? `Data sambungan sudah dihapus pada ${c.at.slice(0, 10)}.` : 'Untuk menghapus data sambungan, cabut izin aplikasi aisign di pengaturan akun Anda; datanya langsung dihapus.'));
     }
     if (p === '/oauth/threads/hapus' || p === '/oauth/threads/delete') {
       const c = await Threads.catatanHapus(env, url.searchParams.get('kode') ?? '');
@@ -374,15 +401,17 @@ finally{clearTimeout(waktu)}}
 const PENYEDIA={
 linkedin:{nama:'LinkedIn',isian:[['client_id','Client ID'],['client_secret','Client Secret']],langkah:['Buka linkedin.com/developers → My apps → aplikasi Anda → Auth. Alamat di bawah harus ada di Authorized redirect URLs.','Salin Client ID dan Client Secret ke sini, Simpan, lalu tekan Sambungkan LinkedIn.'],alamat:[['Redirect URL','/oauth/linkedin/callback']]},
 threads:{nama:'Threads',isian:[['id','ID aplikasi Threads'],['rahasia','Secret aplikasi Threads']],langkah:['Buka developers.facebook.com → aplikasi Anda → Kasus penggunaan → Akses API Threads → Pengaturan. Tempelkan tiga alamat di bawah, lalu Simpan.','Peran aplikasi → Peran → Tambahkan Orang → Threads Tester, isi nama akun Threads Anda. Terima undangannya di Threads: Pengaturan akun → Izin situs web.','Salin ID dan secret aplikasi Threads (di halaman Pengaturan tadi) ke sini, Simpan, lalu tekan Sambungkan Threads.'],alamat:[['Callback URL pengalihan','/oauth/threads/callback'],['Callback URL pencabutan izin','/oauth/threads/uninstall'],['Callback URL penghapusan data','/oauth/threads/hapus']]},
+instagram:{nama:'Instagram',isian:[],sambung:'oauth',rahasia:['INSTAGRAM_ACCESS_TOKEN','INSTAGRAM_APP_ID','INSTAGRAM_APP_SECRET','INSTAGRAM_USER_ID (boleh kosong)'],langkah:['Kunci Instagram diisi lewat secret GitHub, bukan di sini: github.com/p2nshooter/aisign → Settings → Secrets and variables → Actions → New repository secret. Pakai nama persis di bawah.','Paling mudah: buat token di developers.facebook.com → aplikasi aisign → Instagram → Penyiapan API, langkah 2 (Buat token akses), lalu tempel sebagai INSTAGRAM_ACCESS_TOKEN.','Setelah secret diisi, jalankan ulang workflow Deploy aisign.my.id di tab Actions supaya kuncinya terpasang.','Bila memakai tombol Sambungkan Instagram, alamat di bawah harus terdaftar sebagai URL pengalihan OAuth di pengaturan Instagram aplikasi aisign.'],alamat:[['URL pengalihan OAuth','/oauth/instagram/callback'],['Callback pencabutan izin','/oauth/instagram/uninstall'],['Callback penghapusan data','/oauth/instagram/delete']]},
+facebook:{nama:'Halaman Facebook',isian:[],sambung:false,rahasia:['FACEBOOK_PAGE_ACCESS_TOKEN','FACEBOOK_PAGE_ID','FACEBOOK_APP_ID','FACEBOOK_APP_SECRET'],langkah:['Kunci Halaman Facebook diisi lewat secret GitHub: github.com/p2nshooter/aisign → Settings → Secrets and variables → Actions → New repository secret. Pakai nama persis di bawah.','Token Halaman: developers.facebook.com/tools/explorer → pilih aplikasi aisign → Dapatkan Token Akses Halaman, izin pages_manage_posts dan pages_read_engagement → pilih Halamannya. Perpanjang di Access Token Debugger supaya tidak kedaluwarsa.','Setelah secret diisi, jalankan ulang workflow Deploy aisign.my.id di tab Actions supaya kuncinya terpasang.'],alamat:[['Callback pencabutan izin','/oauth/facebook/uninstall'],['Callback penghapusan data','/oauth/facebook/delete']]},
 pinterest:{nama:'Pinterest',isian:[['id','ID aplikasi Pinterest'],['rahasia','Secret aplikasi Pinterest']],langkah:['Buka developers.pinterest.com → My apps → aplikasi Anda. Redirect URI di bawah harus terdaftar di sana.','Salin App ID dan App secret key ke sini, Simpan, lalu tekan Sambungkan Pinterest.','Selama aplikasinya masih Trial access, pin hanya terlihat oleh akun Anda sendiri. Agar tampil untuk umum, minta Standard access di halaman aplikasi itu.'],alamat:[['Redirect URI','https://xaa.es/pinterest/callback']]}};
 const BUKA={};
 function sambungan(){return Object.entries(PENYEDIA).map(([p,P])=>{const k=data[p]||{};const habis=k.expires_at?new Date(k.expires_at):null;const lewat=habis&&habis<Date.now();const tgl=habis?habis.toLocaleDateString('id-ID'):'';
-const ket=!k.aplikasi?'ID dan secret aplikasi belum diisi':!k.tersambung?'siap disambungkan':lewat?'sambungan habis '+tgl:'tersambung'+(k.perbarui?' · diperbarui otomatis':habis?' sampai '+tgl:'');
+const ket=!k.aplikasi?(P.rahasia?'secret GitHub belum diisi':'ID dan secret aplikasi belum diisi'):!k.tersambung?'siap disambungkan':lewat?'sambungan habis '+tgl:'tersambung'+(k.perbarui?' · diperbarui otomatis':habis?' sampai '+tgl:'');
 const ingat=k.tersambung&&habis&&!lewat&&!k.perbarui&&habis-Date.now()<7*864e5?'<div class="peringatan">⚠ Sambungkan ulang '+P.nama+' sebelum '+tgl+'</div>':'';
-return '<div class="penyedia"><div class="kepala"><div><b>'+P.nama+'</b> <span class="lencana'+(k.tersambung&&!lewat?' on':'')+'">'+ket+'</span></div>'+(k.aplikasi?'<a class="tombol" href="/oauth/'+p+'/mulai">'+(k.tersambung?'Sambungkan ulang':'Sambungkan '+P.nama)+'</a>':'')+'</div>'+ingat+
-'<details data-p="'+p+'"'+((p in BUKA?BUKA[p]:!k.aplikasi)?' open':'')+'><summary class="kecil">'+(k.aplikasi?'Ganti ID dan secret aplikasi':'Isi ID dan secret aplikasi')+'</summary><ol class="kecil langkah">'+P.langkah.map(x=>'<li>'+x+'</li>').join('')+'</ol>'+
+return '<div class="penyedia"><div class="kepala"><div><b>'+P.nama+'</b> <span class="lencana'+(k.tersambung&&!lewat?' on':'')+'">'+ket+'</span></div>'+(k.aplikasi&&P.sambung!==false&&(P.sambung!=='oauth'||k.oauth)?'<a class="tombol" href="/oauth/'+p+'/mulai">'+(k.tersambung?'Sambungkan ulang':'Sambungkan '+P.nama)+'</a>':'')+'</div>'+ingat+
+(k.halaman?'<div class="kecil">Halaman: '+esc(k.halaman)+'</div>':'')+'<details data-p="'+p+'"'+((p in BUKA?BUKA[p]:!k.aplikasi)?' open':'')+'><summary class="kecil">'+(P.rahasia?'Cara mengisi kunci (secret GitHub)':k.aplikasi?'Ganti ID dan secret aplikasi':'Isi ID dan secret aplikasi')+'</summary><ol class="kecil langkah">'+P.langkah.map(x=>'<li>'+x+'</li>').join('')+'</ol>'+
 (P.alamat||[]).map(([n,a])=>{const u=a[0]==='/'?location.origin+a:a;return '<div class="alamat"><span class="kecil">'+n+'</span><code>'+u+'</code><button class="tombol" type="button" data-salin="'+u+'">Salin</button></div>'}).join('')+
-'<form data-aplikasi="'+p+'" autocomplete="off">'+P.isian.map(([n,l],i)=>'<label class="kecil">'+l+'<input name="'+n+'" required autocomplete="off" spellcheck="false"'+(i?' type="password"':'')+'></label>').join('')+'<button class="tombol">Simpan</button></form></details></div>'}).join('')}
+(P.rahasia?'<div class="kecil">Nama secret:</div>'+P.rahasia.map(n=>'<div class="alamat"><code>'+esc(n)+'</code></div>').join(''):'')+(P.isian.length?'<form data-aplikasi="'+p+'" autocomplete="off">'+P.isian.map(([n,l],i)=>'<label class="kecil">'+l+'<input name="'+n+'" required autocomplete="off" spellcheck="false"'+(i?' type="password"':'')+'></label>').join('')+'<button class="tombol">Simpan</button></form>':'')+'</details></div>'}).join('')}
 function gambar(){document.getElementById('sambungan').innerHTML='<h2 style="margin:0;font-size:18px">Sambungan media sosial</h2>'+sambungan();
 document.getElementById('jatah').innerHTML='<div class="gulir"><table><tr><th>Media</th><th>Jatah bawaan</th><th>Batas</th><th>Sumber</th></tr>'+Object.values(data.platform).map(p=>'<tr><td>'+esc(p.nama)+(p.adapter?'':' <span class="lencana">belum dipindah</span>')+'</td><td>'+p.jatah+' '+esc(p.satuan)+'</td><td>'+p.maks+'</td><td>'+esc(p.sumber)+'</td></tr>').join('')+'</table></div>';
 document.getElementById('daftar').innerHTML=data.bisnis.map(b=>'<details class="kaca bisnis" data-b="'+b.id+'"><summary><div><b>'+esc(b.nama)+'</b> <span class="kecil">· repo '+esc(b.repo)+(b.situs.length?' · '+esc(b.situs.join(', ')):'')+'</span><div class="kecil">'+esc(b.ringkas)+'</div></div><div><span class="lencana'+(b.aktif?' on':'')+'">'+(b.aktif?'menyala':'mati')+'</span> <span class="lencana">'+b.kanal.length+' kanal · '+b.konten+' konten</span></div></summary>'+

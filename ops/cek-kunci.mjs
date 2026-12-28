@@ -67,6 +67,7 @@ async function pinterest(cred) {
 async function threads(cred) {
   const tok = (await r2('private/oauth/threads.json'))?.access_token || E.THREADS_ACCESS_TOKEN;
   if (!ada(cred?.threads?.app_id) && !ada(E.THREADS_APP_ID)) catat('Threads (aplikasi)', 'R2/secret', 'tidak ada');
+  else if (ada(E.THREADS_APP_ID) && !ada(E.THREADS_APP_SECRET)) catat('Threads (aplikasi)', 'secret THREADS_APP_ID', 'secret THREADS_APP_SECRET belum ada');
   else catat('Threads (aplikasi)', ada(E.THREADS_APP_ID) ? 'secret THREADS_APP_ID' : 'R2 social-credentials', 'ada');
   if (!ada(tok)) return catat('Threads (akun)', 'R2 oauth/threads', 'belum disambungkan', 'tekan Sambungkan Threads di portal aisign');
   const r = await dapat(`https://graph.threads.net/v1.0/me?fields=username&access_token=${encodeURIComponent(tok)}`);
@@ -137,6 +138,25 @@ async function youtube() {
   if (!ketemu) catat('YouTube', 'secret', 'tidak ada');
 }
 
+/* ── Instagram dan Halaman Facebook (aplikasi Meta aisign) ── */
+async function instagram() {
+  const tok = (await r2('private/oauth/instagram.json'))?.access_token || E.INSTAGRAM_ACCESS_TOKEN;
+  catat('Instagram (aplikasi)', 'secret INSTAGRAM_APP_ID/SECRET', ada(E.INSTAGRAM_APP_ID) && ada(E.INSTAGRAM_APP_SECRET) ? 'ada' : 'tidak ada');
+  if (!ada(tok)) return catat('Instagram (akun)', 'secret INSTAGRAM_ACCESS_TOKEN / R2 oauth/instagram', 'tidak ada');
+  const t = tok.trim();
+  const r = t.startsWith('IG')
+    ? await dapat(`https://graph.instagram.com/v21.0/me?fields=username&access_token=${encodeURIComponent(t)}`)
+    : await dapat(`https://graph.facebook.com/v21.0/me?fields=name&access_token=${encodeURIComponent(t)}`);
+  catat('Instagram (akun)', 'secret INSTAGRAM_ACCESS_TOKEN / R2 oauth/instagram', r.s === 200 ? 'tersambung' : `ditolak (${r.s})`, r.s === 200 ? (r.j?.username ? `@${r.j.username}` : String(r.j?.name ?? '')) : String(r.j?.error?.message ?? '').slice(0, 100));
+}
+async function facebook() {
+  catat('Facebook (aplikasi)', 'secret FACEBOOK_APP_ID/SECRET', ada(E.FACEBOOK_APP_ID) && ada(E.FACEBOOK_APP_SECRET) ? 'ada' : 'tidak ada');
+  if (!ada(E.FACEBOOK_PAGE_ACCESS_TOKEN)) return catat('Halaman Facebook', 'secret FACEBOOK_PAGE_ACCESS_TOKEN', 'tidak ada');
+  const id = ada(E.FACEBOOK_PAGE_ID) ? E.FACEBOOK_PAGE_ID.trim() : 'me';
+  const r = await dapat(`https://graph.facebook.com/v21.0/${id}?fields=name&access_token=${encodeURIComponent(E.FACEBOOK_PAGE_ACCESS_TOKEN.trim())}`);
+  catat('Halaman Facebook', 'secret FACEBOOK_PAGE_ACCESS_TOKEN', r.s === 200 ? 'tersambung' : `ditolak (${r.s})`, r.s === 200 ? String(r.j?.name ?? '') : String(r.j?.error?.message ?? '').slice(0, 100));
+}
+
 /* ── Secret lain yang sering dipakai (hanya ada/tidak) ── */
 function lain() {
   const nama = ['FACEBOOK_PAGE_ACCESS_TOKEN', 'INSTAGRAM_ACCESS_TOKEN', 'TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET', 'BLUESKY_HANDLE', 'BLUESKY_APP_PASSWORD', 'PINTEREST_ACCESS_TOKEN', 'THREADS_ACCESS_TOKEN', 'X_API_KEY', 'X_API_SECRET', 'X_ACCESS_TOKEN', 'X_ACCESS_TOKEN_SECRET', 'LINKEDIN_ACCESS_TOKEN'];
@@ -146,7 +166,7 @@ function lain() {
 
 const cred = (await r2('private/social-credentials.json')) ?? {};
 catat('R2 privat aisign', 'social-credentials.json', Object.keys(cred).length ? 'ada' : 'tidak ada', Object.keys(cred).length ? `bagian: ${Object.keys(cred).join(', ')}` : '');
-for (const f of [ayrshare, () => linkedin(cred), () => pinterest(cred), () => threads(cred), telegram, () => x(cred), youtube, lain]) {
+for (const f of [ayrshare, () => linkedin(cred), () => pinterest(cred), () => threads(cred), telegram, () => x(cred), youtube, instagram, facebook, lain]) {
   try { await f(); } catch (e) { catat('pemeriksa', '-', 'galat', String(e?.message || e).slice(0, 100)); }
 }
 const teks = ['| Media | Sumber kunci | Hasil | Keterangan |', '|---|---|---|---|', ...baris.map((b) => `| ${b.platform} | ${b.sumber} | ${b.status} | ${b.ket.replace(/\|/g, '/')} |`)].join('\n');

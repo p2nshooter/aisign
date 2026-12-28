@@ -19,6 +19,8 @@ export const PLATFORM = {
   linkedin: { nama: 'LinkedIn', jatah: 1, maks: 6, satuan: 'posting per halaman/profil per hari', sumber: 'guardian-ai: 1 posting per merek per hari; mesin sosial lama: paling cepat 1 per 4 jam', adapter: true },
   pinterest: { nama: 'Pinterest', jatah: 48, maks: 48, satuan: 'pin per akun per hari', sumber: 'mesin sosial lama (repo axto): 1 pin per 30 menit', adapter: true },
   threads: { nama: 'Threads', jatah: 24, maks: 24, satuan: 'posting per akun per hari', sumber: 'mesin sosial lama (repo axto): 1 posting per 60 menit', adapter: true },
+  instagram: { nama: 'Instagram', jatah: 3, maks: 50, satuan: 'posting bergambar per akun per hari', sumber: 'batas Meta: 50 posting lewat API per akun per 24 jam (content_publishing_limit); wajib bergambar', adapter: true },
+  facebook: { nama: 'Halaman Facebook', jatah: 3, maks: 24, satuan: 'posting per Halaman per hari', sumber: 'Meta tidak menyebut batas posting Halaman; aisign membatasi paling banyak 1 per jam', adapter: true },
   telegram: { nama: 'Telegram', jatah: 144, maks: 144, satuan: 'posting per channel per hari', sumber: 'mesin Telegram lama (repo axto): NFT 1 per 10 menit, koin 1 per 30 menit; batas Telegram ±20 pesan/menit per channel', adapter: false },
   youtube: { nama: 'YouTube', jatah: 6, maks: 6, satuan: 'video per channel per hari', sumber: 'workflow film aisign: YT_DAILY_UPLOADS = 6; Vdeo 6 putaran/hari, ulyah.com 5 putaran/hari', adapter: false },
 };
@@ -35,6 +37,8 @@ export const BISNIS = [
       { id: 'telegram-nft', platform: 'telegram', akun: 'channel NFT (@huwaalghoniy_bot)' },
       { id: 'pinterest', platform: 'pinterest', akun: 'Pinterest' },
       { id: 'threads', platform: 'threads', akun: 'Threads' },
+      { id: 'instagram', platform: 'instagram', akun: 'Instagram @flagship_2026', catatan: 'penguji aplikasi Meta aisign sejak 28 Des 2026' },
+      { id: 'facebook', platform: 'facebook', akun: 'Halaman Facebook', catatan: 'Halaman dari secret FACEBOOK_PAGE_ID / token Halaman' },
     ] },
   { id: 'axto-coin', nama: 'AXTO Coin', repo: 'coinaxto', situs: [], ringkas: 'Koin AXTO.',
     kanal: [{ id: 'telegram-koin', platform: 'telegram', akun: 'channel koin (@axtocoin_bot)', jatah: 48 }] },

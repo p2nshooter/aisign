@@ -75,6 +75,26 @@ jobs:
           fi
           printf '%s' "$A_EMAIL" | npx --yes wrangler@4 secret put ADMIN_EMAIL > /dev/null 2>&1 && echo "ADMIN_EMAIL: terpasang" || { echo "::error::ADMIN_EMAIL gagal dipasang"; exit 1; }
           printf '%s' "$A_SANDI" | npx --yes wrangler@4 secret put ADMIN_PASSWORD > /dev/null 2>&1 && echo "ADMIN_PASSWORD: terpasang" || { echo "::error::ADMIN_PASSWORD gagal dipasang"; exit 1; }
+      - name: Meta secrets (Threads, Instagram, Facebook Page; values never printed)
+        # Pemilik, 28 Des 2026: kunci Meta ditempel sendiri di secret GitHub Actions repository ini. Yang kosong dilewati
+        # (secret Worker yang sudah terpasang tidak dihapus); isi secret lalu jalankan ulang workflow ini untuk memasangnya.
+        working-directory: web
+        env:
+          THREADS_APP_ID: ${{ secrets.THREADS_APP_ID }}
+          THREADS_APP_SECRET: ${{ secrets.THREADS_APP_SECRET }}
+          INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
+          INSTAGRAM_APP_SECRET: ${{ secrets.INSTAGRAM_APP_SECRET }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
+          FACEBOOK_APP_SECRET: ${{ secrets.FACEBOOK_APP_SECRET }}
+          FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
+          FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
+        run: |
+          for n in THREADS_APP_ID THREADS_APP_SECRET INSTAGRAM_APP_ID INSTAGRAM_APP_SECRET INSTAGRAM_ACCESS_TOKEN INSTAGRAM_USER_ID FACEBOOK_APP_ID FACEBOOK_APP_SECRET FACEBOOK_PAGE_ID FACEBOOK_PAGE_ACCESS_TOKEN; do
+            if [ -z "${!n}" ]; then echo "$n: belum ada (dilewati)"; continue; fi
+            printf '%s' "${!n}" | npx --yes wrangler@4 secret put "$n" > /dev/null 2>&1 && echo "$n: terpasang" || echo "::warning::$n gagal dipasang"
+          done
       - name: Smoke test
         run: |
           sleep 15
