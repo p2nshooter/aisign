@@ -13,7 +13,6 @@
 const COOKIE = 'aisign_s';
 const enc = new TextEncoder();
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-export const AKUN = ['axtodigital', 'KPinisi', 'Flagship_2026'];
 
 async function sha256hex(s) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join(''); }
 async function hmac(key, msg) {
@@ -149,7 +148,7 @@ async function oauthMulai(env, p, url) {
   const isi = b64u(enc.encode(JSON.stringify({ p, kembali: kembali && kembaliSah(kembali) ? kembali : null, ts: Date.now() })));
   const state = `${isi}.${await hmac(rahasia, isi)}`;
   // LinkedIn: izin halaman organisasi hanya diminta bila ada merek yang memposting atas nama halaman (LinkedIn menolak izin yang belum disetujui untuk aplikasinya)
-  const scope = p === 'linkedin' && LI.pakaiHalaman(await LI.bacaCfg(env)) ? `${P.scope} w_organization_social` : P.scope;
+  const scope = p === 'linkedin' && (await Pusat.linkedinPakaiHalaman(env)) ? `${P.scope} w_organization_social` : P.scope;
   const q = new URLSearchParams({ client_id: c.id, redirect_uri: P.redirect(url.origin), response_type: 'code', scope, state });
   return Response.redirect(`${P.authorize}?${q}`, 302);
 }
@@ -178,6 +177,7 @@ async function oauthCallback(env, p, url, fetchImpl = fetch) {
 
 import { impor } from './impor.js';
 import * as LI from './linkedin.js';
+import * as Pusat from './pusat.js';
 
 /* ─────────────────────────────────────────── Router ─────────────────────────────────────────── */
 export default {
@@ -205,44 +205,14 @@ export default {
     }
     if (p.startsWith('/api/')) {
       if (!s) return json({ error: 'auth' }, 401);
-      if (p === '/api/status') {
-        const status = Object.fromEntries(await Promise.all(AKUN.map(async (a) => [a, await readJSON(env.STORE, `aisign/status/${a}.json`)])));
-        for (const v of Object.values(status)) if (v) delete v.milikMesin;
-        const oauth = Object.fromEntries(await Promise.all(Object.keys(PENYEDIA).map(async (k) => { const o = await readJSON(env.STORE, `private/oauth/${k}.json`); return [k, o ? { tersambung: true, at: o.at, expires_at: o.expires_at } : { tersambung: false }]; })));
-        return json({ status, jeda: (await readJSON(env.STORE, 'aisign/cfg/jeda.json')) ?? {}, oauth });
-      }
-      if (p === '/api/riwayat') {
-        const akun = url.searchParams.get('akun');
-        if (!AKUN.includes(akun)) return json({ error: 'akun' }, 400);
-        const hari = [];
-        for (let i = 0; i < 7; i += 1) {
-          const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
-          const h = await readJSON(env.STORE, `aisign/riwayat/${akun}/${d}.json`);
-          if (h) hari.push(h);
-        }
-        return json({ akun, hari });
-      }
-      if (p === '/api/linkedin' && method === 'GET') return json(await LI.ringkasan(env));
-      if (p === '/api/linkedin' && method === 'POST') {
+      // Pusat autopost per bisnis (28 Des 2026): ringkasan tanpa kunci, pengaturan per bisnis, aplikasi LinkedIn
+      if (p === '/api/pusat' && method === 'GET') return json(await Pusat.ringkasan(env));
+      if (p === '/api/bisnis' && method === 'POST') {
         const b = await request.json().catch(() => ({}));
-        await LI.simpanCfg(env, LI.rapikan(b, await LI.bacaCfg(env)));
-        return json({ ok: true, cfg: await LI.bacaCfg(env) });
+        try { return json({ ok: true, cfg: await Pusat.simpanCfg(env, String(b.id ?? ''), b.cfg) }); } catch (e) { return json({ error: String(e.message) }, 400); }
       }
       if (p === '/api/linkedin/aplikasi' && method === 'POST') {
         try { await LI.simpanAplikasi(env, await request.json().catch(() => ({}))); return json({ ok: true }); } catch (e) { return json({ error: String(e.message) }, 400); }
-      }
-      if (p === '/api/linkedin/kirim' && method === 'POST') {
-        const b = await request.json().catch(() => ({}));
-        try { return json({ ok: true, hasil: await LI.kirimSekarang(env, String(b.merek ?? ''), String(b.id ?? '')) }); } catch (e) { return json({ error: String(e.message) }, 400); }
-      }
-      if (p === '/api/jeda' && method === 'POST') {
-        const b = await request.json().catch(() => ({}));
-        const cur = (await readJSON(env.STORE, 'aisign/cfg/jeda.json')) ?? {};
-        const kunci = b.akun === 'semua' ? 'semua' : AKUN.includes(b.akun) ? b.akun : null;
-        if (!kunci) return json({ error: 'akun' }, 400);
-        cur[kunci] = Boolean(b.jeda);
-        await putJSON(env.STORE, 'aisign/cfg/jeda.json', cur);
-        return json({ ok: true, jeda: cur });
       }
       return json({ error: 'not_found' }, 404);
     }
@@ -250,12 +220,12 @@ export default {
     if (p === '/masuk' || p === '/masuk/' || p === '/') return s ? Response.redirect(`${url.origin}/portal`, 302) : html(halamanMasuk());
     return new Response('Tidak ditemukan', { status: 404 });
   },
-  // Cron (wrangler.toml): posting LinkedIn harian yang jamnya tiba, lalu perawatan token.
+  // Cron (wrangler.toml): pusat autopost per bisnis (slot yang sudah tiba), lalu perawatan token LinkedIn.
   async scheduled(_event, env, ctx) {
     ctx.waitUntil((async () => {
-      const hasil = await LI.tick(env).catch((e) => ({ galat: String(e?.message || e) }));
+      const hasil = await Pusat.tick(env).catch((e) => ({ galat: String(e?.message || e) }));
       const token = await LI.rawatToken(env).catch((e) => String(e?.message || e));
-      console.log(JSON.stringify({ linkedin: hasil, token }));
+      console.log(JSON.stringify({ pusat: hasil, linkedinToken: token }));
     })());
   },
 };
@@ -337,72 +307,47 @@ export function halamanPortal() {
 <title>AISIGN — Portal</title><meta name="robots" content="noindex,nofollow"><style>${GAYA}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 16px;max-width:1180px;margin:0 auto}
 main{max-width:1180px;margin:0 auto;padding:0 16px 48px;display:grid;gap:18px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
-.akun{padding:20px;transition:transform .25s,box-shadow .25s}.akun:hover{transform:translateY(-4px);box-shadow:0 36px 90px rgba(124,92,255,.25)}
-.atas{display:flex;align-items:center;gap:14px}
-.cincin{--n:0;width:74px;height:74px;border-radius:50%;background:conic-gradient(var(--b) calc(var(--n)*1%),rgba(255,255,255,.1) 0);display:grid;place-items:center;flex:none;transition:--n 1s}
-.cincin b{width:60px;height:60px;border-radius:50%;background:#0d0b22;display:grid;place-items:center;font-size:15px}
-.fase{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;background:rgba(0,212,255,.14);color:var(--b);margin-top:4px}
-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;margin:14px 0 0}dt{color:var(--muted)}dd{margin:0;text-align:right}
-.galat{color:#ff9db8;font-size:12px;margin-top:8px;word-break:break-word}
-.tombol{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);padding:8px 14px;border-radius:12px;cursor:pointer}
+.tombol{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);padding:8px 14px;border-radius:12px;cursor:pointer;text-decoration:none;display:inline-block}
 .tombol:hover{border-color:var(--b)}
-.riwayat{padding:20px}.tab{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.tab button[aria-pressed=true]{background:linear-gradient(120deg,var(--b),var(--a));color:#0b0820;border:0}
-.post{display:grid;grid-template-columns:1fr auto;gap:10px;padding:12px 0;border-top:1px solid var(--line);font-size:14px}
-.post pre{white-space:pre-wrap;margin:0;font-family:inherit;color:#e9e6ff}.post time{color:var(--muted);font-size:12px}
-.sambung{display:flex;gap:10px;flex-wrap:wrap}.sambung a{text-decoration:none}
-.li-baris{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:12px 0}
-.li-kartu{border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:8px}
-.li-kartu img{width:100%;border-radius:10px;border:1px solid var(--line)}
-.li-kartu pre{white-space:pre-wrap;margin:0;font-family:inherit;font-size:13px;max-height:220px;overflow:auto;color:#e9e6ff}
-.li-form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:14px}.li-form input[type=text],.li-form input[type=time],.li-form input[type=password]{width:auto;padding:8px 10px}
+.sambung{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:16px}
+.bisnis{padding:18px}.bisnis summary{cursor:pointer;display:flex;justify-content:space-between;gap:12px;align-items:center;list-style:none}
+.bisnis summary::-webkit-details-marker{display:none}
+.lencana{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;background:rgba(255,255,255,.08);color:var(--muted)}
+.lencana.on{background:rgba(0,212,255,.16);color:var(--b)}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}td input[type=number]{width:70px}td input[type=time]{width:auto}td input[type=text]{width:110px}
+td input{padding:6px 8px;border-radius:10px}.kecil{font-size:12px;color:var(--muted)}
 .peringatan{color:var(--d);font-size:13px}
+.post{display:grid;grid-template-columns:1fr auto;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
 </style></head><body>
 <canvas id="langit" aria-hidden="true"></canvas>
-<header class="lapis"><div><div class="merek">AISIGN</div><div class="muted" style="font-size:13px">Autopost NFT axto.io &amp; OpenSea · 17 posting/hari per akun</div></div>
-<div style="display:flex;gap:8px"><button class="tombol" id="jedaSemua">Jeda semua</button><button class="tombol" id="keluar">Keluar</button></div></header>
+<header class="lapis"><div><div class="merek">AISIGN</div><div class="muted" style="font-size:13px">Pusat autopost semua bisnis p2nshooter · setiap bisnis terpisah</div></div>
+<div style="display:flex;gap:8px"><button class="tombol" id="keluar">Keluar</button></div></header>
 <main class="lapis">
-<section class="grid" id="kartu" aria-live="polite"></section>
-<section class="kaca sambung" style="padding:16px" id="oauth"></section>
-<section class="kaca riwayat" id="li"><h2 style="margin:0 0 10px;font-size:18px">LinkedIn otomatis — axto.dev &amp; xaa.es</h2><div id="liIsi" class="muted">Memuat…</div></section>
-<section class="kaca riwayat"><h2 style="margin:0 0 10px;font-size:18px">Riwayat posting (7 hari)</h2><div class="tab" id="tab"></div><div id="daftar" class="muted">Memuat…</div></section>
+<section class="kaca sambung" id="sambungan">Memuat…</section>
+<section class="kaca" style="padding:16px"><h2 style="margin:0 0 6px;font-size:18px">Jatah posting per media sosial</h2><div id="jatah" class="kecil"></div></section>
+<section id="daftar" style="display:grid;gap:14px"></section>
+<div id="pesan" class="muted" role="status" aria-live="polite"></div>
 </main>
 <script>${LANGIT}
-const AKUN=${JSON.stringify(AKUN)};let aktif=AKUN[0],data=null;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const FASE={bio:'Memperbarui BIO','berhenti-ikuti':'Berhenti mengikuti',bersihkan:'Membersihkan posting lama',posting:'Posting aktif'};
-async function muat(){const r=await fetch('/api/status');if(r.status===401){location.href='/masuk';return}data=await r.json();gambarKartu();gambarOauth()}
-function gambarKartu(){document.getElementById('kartu').innerHTML=AKUN.map(a=>{const s=data.status[a]||{};const n=Math.round(((s.hariIni||0)/17)*100);const j=data.jeda[a];
-return '<article class="kaca akun"><div class="atas"><div class="cincin" style="--n:'+n+'"><b>'+(s.hariIni||0)+'/17</b></div><div><div style="font-weight:800;font-size:18px">@'+esc(s.username||a)+'</div><span class="fase">'+esc(j?'Dijeda':FASE[s.fase]||'Menunggu putaran pertama')+'</span></div></div>'+
-'<dl><dt>Posting lama dihapus</dt><dd>'+(s.dihapus||0)+'</dd><dt>Berhenti mengikuti</dt><dd>'+(s.berhentiIkuti||0)+'</dd><dt>Total posting mesin</dt><dd>'+(s.totalPosting||0)+'</dd><dt>Posting berikutnya</dt><dd>'+(s.berikutnya?new Date(s.berikutnya).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):'-')+'</dd><dt>BIO</dt><dd>'+(s.bio?.ok?'✓ diperbarui':s.bio?'✗':'-')+'</dd></dl>'+
-(s.perluTindakanPemilik?'<div class="galat" style="color:var(--d)">⚠ '+esc(s.perluTindakanPemilik)+'</div>':'')+(s.galatTerakhir?'<div class="galat">'+esc(s.galatTerakhir.galat)+'</div>':'')+(s.bersihkanGalat?'<div class="galat">Pembersihan: '+esc(s.bersihkanGalat)+'</div>':'')+
-'<div style="margin-top:12px"><button class="tombol" data-jeda="'+a+'">'+(j?'Lanjutkan':'Jeda akun ini')+'</button></div></article>'}).join('');
-document.querySelectorAll('[data-jeda]').forEach(b=>b.onclick=()=>jeda(b.dataset.jeda,!data.jeda[b.dataset.jeda]));
-document.getElementById('jedaSemua').textContent=data.jeda.semua?'Lanjutkan semua':'Jeda semua'}
-function gambarOauth(){document.getElementById('oauth').innerHTML='<strong style="margin-right:6px">Sambungan:</strong>'+Object.entries(data.oauth).map(([k,v])=>'<a class="tombol" href="/oauth/'+k+'/mulai">'+k[0].toUpperCase()+k.slice(1)+(v.tersambung?' ✓':' — sambungkan')+'</a>').join('')}
-async function jeda(akun,nilai){await fetch('/api/jeda',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({akun,jeda:nilai})});muat()}
-document.getElementById('jedaSemua').onclick=()=>jeda('semua',!data?.jeda?.semua);
+let data=null;
+async function muat(){const r=await fetch('/api/pusat');if(r.status===401){location.href='/masuk';return}data=await r.json();gambar()}
+function gambar(){const li=data.linkedin;const habis=li.expires_at?new Date(li.expires_at):null;
+let h='<strong>Sambungan:</strong> <a class="tombol" href="/oauth/linkedin/mulai">LinkedIn'+(li.tersambung?' ✓':'')+'</a> <a class="tombol" href="/oauth/pinterest/mulai">Pinterest</a> <a class="tombol" href="/oauth/threads/mulai">Threads</a>';
+if(li.tersambung&&habis)h+='<span class="kecil">LinkedIn sampai '+habis.toLocaleDateString('id-ID')+'</span>';
+if(li.tersambung&&habis&&!li.perbarui&&habis-Date.now()<7*864e5)h+='<span class="peringatan">⚠ Sambungkan ulang LinkedIn sebelum '+habis.toLocaleDateString('id-ID')+'</span>';
+if(!li.aplikasi)h+='<form id="liApp" style="display:flex;gap:8px;flex-wrap:wrap;width:100%"><span class="kecil">Aplikasi LinkedIn:</span><input name="client_id" placeholder="Client ID" required style="width:auto"><input name="client_secret" type="password" placeholder="Client Secret" required autocomplete="off" style="width:auto"><button class="tombol">Simpan</button></form>';
+document.getElementById('sambungan').innerHTML=h;
+document.getElementById('jatah').innerHTML='<table><tr><th>Media</th><th>Jatah bawaan</th><th>Batas</th><th>Sumber</th></tr>'+Object.values(data.platform).map(p=>'<tr><td>'+esc(p.nama)+(p.adapter?'':' <span class="lencana">belum dipindah</span>')+'</td><td>'+p.jatah+' '+esc(p.satuan)+'</td><td>'+p.maks+'</td><td>'+esc(p.sumber)+'</td></tr>').join('')+'</table>';
+document.getElementById('daftar').innerHTML=data.bisnis.map(b=>'<details class="kaca bisnis" data-b="'+b.id+'"><summary><div><b>'+esc(b.nama)+'</b> <span class="kecil">· repo '+esc(b.repo)+(b.situs.length?' · '+esc(b.situs.join(', ')):'')+'</span><div class="kecil">'+esc(b.ringkas)+'</div></div><div><span class="lencana'+(b.aktif?' on':'')+'">'+(b.aktif?'menyala':'mati')+'</span> <span class="lencana">'+b.kanal.length+' kanal · '+b.konten+' konten</span></div></summary>'+
+(b.kanal.length?'<label style="display:block;margin-top:12px"><input type="checkbox" data-f="aktif" '+(b.aktif?'checked':'')+'> Bisnis ini menyala</label><table><tr><th>Kanal</th><th>Nyala</th><th>Jatah/hari</th><th>Jam WIB</th><th>ID halaman</th></tr>'+b.kanal.map(k=>'<tr data-k="'+k.id+'"><td>'+esc(k.akun)+'<div class="kecil">'+esc(k.platform)+(k.adaptor?'':' · belum dipindah ke aisign')+(k.catatan?' · '+esc(k.catatan):'')+'</div></td><td><input type="checkbox" data-f="aktif" '+(k.aktif?'checked':'')+'></td><td><input type="number" min="0" max="'+k.maks+'" data-f="jatah" value="'+k.jatah+'"></td><td><input type="time" data-f="mulai" value="'+esc(k.mulai)+'"> – <input type="time" data-f="selesai" value="'+esc(k.selesai)+'"></td><td>'+(k.platform==='linkedin'?'<input type="text" data-f="org" value="'+esc(k.org)+'" placeholder="kosong = profil">':'—')+'</td></tr>').join('')+'</table><div style="margin-top:10px"><button class="tombol" data-simpan="'+b.id+'">Simpan '+esc(b.nama)+'</button></div>'+
+'<h3 style="font-size:14px;margin:14px 0 4px">Riwayat 7 hari</h3>'+(b.riwayat.length?b.riwayat.map(x=>'<div class="post"><div><span class="kecil">'+new Date(x.at).toLocaleString('id-ID')+' · '+esc(x.kanal)+'</span> '+esc(x.status)+(x.galat?': '+esc(x.galat):'')+'</div><div>'+(x.url?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener">Lihat</a>':'')+'</div></div>').join(''):'<div class="kecil">Belum ada posting.</div>'):'<div class="kecil" style="margin-top:10px">Belum ada kanal media sosial untuk bisnis ini.</div>')+'</details>').join('');
+document.querySelectorAll('[data-simpan]').forEach(t=>t.onclick=async()=>{const el=document.querySelector('details[data-b="'+t.dataset.simpan+'"]');const cfg={aktif:el.querySelector(':scope > label [data-f=aktif]').checked,kanal:{}};
+el.querySelectorAll('tr[data-k]').forEach(tr=>{const o={};tr.querySelectorAll('[data-f]').forEach(i=>{o[i.dataset.f]=i.type==='checkbox'?i.checked:i.type==='number'?Number(i.value):i.value});cfg.kanal[tr.dataset.k]=o});
+const r=await fetch('/api/bisnis',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:t.dataset.simpan,cfg})});document.getElementById('pesan').textContent=r.ok?'Tersimpan.':'Gagal menyimpan.';const buka=t.dataset.simpan;await muat();const d=document.querySelector('details[data-b="'+buka+'"]');if(d)d.open=true});
+const fa=document.getElementById('liApp');if(fa)fa.onsubmit=async ev=>{ev.preventDefault();const r=await fetch('/api/linkedin/aplikasi',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(fa)))});document.getElementById('pesan').textContent=r.ok?'Aplikasi LinkedIn tersimpan.':'Gagal menyimpan aplikasi.';muat()}}
 document.getElementById('keluar').onclick=async()=>{await fetch('/api/keluar',{method:'POST'});location.href='/masuk'};
-function gambarTab(){document.getElementById('tab').innerHTML=AKUN.map(a=>'<button class="tombol" aria-pressed="'+(a===aktif)+'" data-a="'+a+'">@'+a+'</button>').join('');document.querySelectorAll('#tab button').forEach(b=>b.onclick=()=>{aktif=b.dataset.a;gambarTab();riwayat()})}
-async function riwayat(){const r=await fetch('/api/riwayat?akun='+encodeURIComponent(aktif));const j=await r.json();const p=j.hari.flatMap(h=>h.posting.slice().reverse());
-document.getElementById('daftar').innerHTML=p.length?p.map(x=>'<div class="post"><div><time>'+new Date(x.at).toLocaleString('id-ID')+'</time><pre>'+esc(x.teks)+'</pre></div><div><a href="'+esc(x.url)+'" target="_blank" rel="noopener">Lihat di X</a></div></div>').join(''):'<p class="muted">Belum ada posting dari mesin untuk akun ini.</p>'}
-async function muatLi(){const r=await fetch('/api/linkedin');if(!r.ok)return;const d=await r.json();const c=d.cfg;const el=document.getElementById('liIsi');el.classList.remove('muted');
-const sb=d.sambungan;const habis=sb.expires_at?new Date(sb.expires_at):null;
-let h='<div class="li-form"><label><input type="checkbox" id="liAktif" '+(c.aktif?'checked':'')+'> Posting otomatis menyala</label>'+
-'<span class="muted">Sambungan: '+(sb.tersambung?'LinkedIn ✓'+(habis?' sampai '+habis.toLocaleDateString('id-ID'):''):'belum')+'</span> <a class="tombol" href="/oauth/linkedin/mulai">'+(sb.tersambung?'Sambungkan ulang':'Sambungkan LinkedIn')+'</a></div>';
-if(sb.tersambung&&habis&&!sb.perbarui&&habis-Date.now()<7*864e5)h+='<div class="peringatan">⚠ Sambungan LinkedIn habis '+habis.toLocaleDateString('id-ID')+'. Sambungkan ulang agar posting tetap jalan.</div>';
-if(!d.aplikasi.ada)h+='<form class="li-form" id="liApp" style="margin-top:10px"><span>Aplikasi LinkedIn:</span><input type="text" name="client_id" placeholder="Client ID" required><input type="password" name="client_secret" placeholder="Client Secret" required autocomplete="off"><button class="tombol" type="submit">Simpan</button></form>';
-h+='<div class="li-baris">'+d.hariIni.map(m=>'<div class="li-kartu"><div class="li-form"><b>'+esc(m.nama)+'</b><label><input type="checkbox" data-m="'+m.merek+'" data-k="aktif" '+(m.aktif?'checked':'')+'> aktif</label><label>jam WIB <input type="time" data-m="'+m.merek+'" data-k="jam" value="'+esc(m.jam)+'"></label><label>ID halaman <input type="text" data-m="'+m.merek+'" data-k="org" value="'+esc(c.merek[m.merek].org)+'" placeholder="kosong = profil" size="10"></label></div>'+
-(m.masalah?'<div class="peringatan">'+esc(m.masalah)+'</div>':'')+(m.post?'<div class="muted" style="font-size:12px">Posting hari ini · '+esc(m.post.id)+'</div><img src="'+esc(m.post.gambar)+'" alt="" loading="lazy"><pre>'+esc(m.post.teks)+'</pre><div><button class="tombol" data-kirim="'+m.merek+'" data-id="'+esc(m.post.id)+'">Posting sekarang</button></div>':'<div class="muted">Semua posting merek ini dimatikan.</div>')+'</div>').join('')+'</div>';
-h+='<div style="margin-top:6px"><button class="tombol" id="liSimpan">Simpan pengaturan</button> <span id="liPesan" class="muted"></span></div>';
-h+='<h3 style="font-size:15px;margin:16px 0 6px">Riwayat LinkedIn (14 hari)</h3>'+(d.riwayat.length?d.riwayat.map(x=>'<div class="post"><div><time>'+new Date(x.at).toLocaleString('id-ID')+' · '+esc(x.merek)+' · '+esc(x.jenis)+'</time><pre>'+esc(x.post)+' — '+esc(x.status)+(x.galat?': '+esc(x.galat):'')+'</pre></div><div>'+(x.url?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener">Lihat di LinkedIn</a>':'')+'</div></div>').join(''):'<div class="muted">Belum ada posting LinkedIn.</div>');
-el.innerHTML=h;
-document.getElementById('liSimpan').onclick=async()=>{const merek={};document.querySelectorAll('[data-m]').forEach(i=>{merek[i.dataset.m]=merek[i.dataset.m]||{};merek[i.dataset.m][i.dataset.k]=i.type==='checkbox'?i.checked:i.value});
-const r=await fetch('/api/linkedin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({aktif:document.getElementById('liAktif').checked,merek})});document.getElementById('liPesan').textContent=r.ok?'Tersimpan.':'Gagal menyimpan.';muatLi()};
-const fa=document.getElementById('liApp');if(fa)fa.onsubmit=async ev=>{ev.preventDefault();const r=await fetch('/api/linkedin/aplikasi',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(fa)))});document.getElementById('liPesan').textContent=r.ok?'Aplikasi tersimpan.':'Gagal menyimpan aplikasi.';muatLi()};
-document.querySelectorAll('[data-kirim]').forEach(b=>b.onclick=async()=>{if(!confirm('Posting ini akan terbit sekarang di LinkedIn dan terlihat publik. Lanjutkan?'))return;b.disabled=true;const r=await fetch('/api/linkedin/kirim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({merek:b.dataset.kirim,id:b.dataset.id})});const j=await r.json().catch(()=>({}));
-document.getElementById('liPesan').textContent=r.ok?(j.hasil.status==='terbit'?'Terbit di LinkedIn.':'Gagal: '+(j.hasil.galat||'')):'Gagal: '+(j.error||r.status);muatLi()})}
-gambarTab();muat();riwayat();muatLi();setInterval(muat,60000);
+muat();
 </script></body></html>`;
 }
