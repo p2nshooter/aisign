@@ -20,5 +20,9 @@ ULYAH_API = "https://api.ulyah.com"
 binding = "STORE"
 bucket_name = "aisign-data"
 
+# Pusat autopost per bisnis (28 Des 2026): cron memeriksa slot posting setiap bisnis setiap 10 menit (semua mati sampai dinyalakan).
+[triggers]
+crons = ["*/10 * * * *"]
+
 [observability]
 enabled = true

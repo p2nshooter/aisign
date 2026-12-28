@@ -48,6 +48,18 @@ jobs:
           R=$(curl -s "${H[@]}" -X POST "$API" --data '{"name":"aisign-data"}')
           echo "aisign-data: $(echo "$R" | jq -c '{success, errors: [.errors[]? | {code, message}]}')"
           [ "$(echo "$R" | jq -r .success)" = true ]
+      - name: workers.dev subdomain (Cloudflare needs one for cron triggers; the Worker itself stays off workers.dev)
+        run: |
+          API=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain
+          H=(-H "X-Auth-Email: $CLOUDFLARE_EMAIL" -H "X-Auth-Key: $CLOUDFLARE_API_KEY" -H "Content-Type: application/json")
+          cur=$(curl -s "${H[@]}" "$API" | jq -r '.result.subdomain // empty')
+          if [ -n "$cur" ]; then echo "workers.dev subdomain: ada"; exit 0; fi
+          for name in aisign-hub aisign-my-id aisign-hub-$(date +%s | tail -c 6); do
+            R=$(curl -s "${H[@]}" -X PUT "$API" --data "{\"subdomain\":\"$name\"}")
+            if [ "$(echo "$R" | jq -r .success)" = true ]; then echo "workers.dev subdomain: $name"; exit 0; fi
+            echo "$name: $(echo "$R" | jq -c '[.errors[]? | .message]')"
+          done
+          exit 1
       - name: Deploy
         working-directory: web
         run: set -o pipefail; npx --yes wrangler@4 deploy 2>&1 | grep -vi telemetry
@@ -77,6 +89,15 @@ jobs:
           echo "$m" | grep -q '"email"' || { echo "::error::sign-in backend did not answer as expected"; fail=1; }
           # 2FA key: present or not (date only, never the key)
           o=$(curl -s -H "X-Auth-Email: $CLOUDFLARE_EMAIL" -H "X-Auth-Key: $CLOUDFLARE_API_KEY" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/aisign-data/objects/private/aisign-2fa.json")
+          # LinkedIn: app and connection — present or not, never the values
+          for k in private/social-credentials.json private/oauth/linkedin.json; do
+            c=$(curl -s -o /tmp/obj -w '%{http_code}' -H "X-Auth-Email: $CLOUDFLARE_EMAIL" -H "X-Auth-Key: $CLOUDFLARE_API_KEY" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/aisign-data/objects/$k")
+            case "$k" in
+              *social-credentials*) jq -e '.linkedin.apps.AXTO.client_id' /tmp/obj > /dev/null 2>&1 && echo "LinkedIn app: ada" || echo "LinkedIn app: belum ada" ;;
+              *oauth/linkedin*) [ "$c" = 200 ] && echo "LinkedIn connection: ada, until $(jq -r '(.expires_at // 0) / 1000 | todate' /tmp/obj 2>/dev/null)" || echo "LinkedIn connection: belum ada" ;;
+            esac
+          done
+          rm -f /tmp/obj
           if echo "$o" | jq -e .totp > /dev/null 2>&1; then echo "2FA key: ada, dipasang $(echo "$o" | jq -r '.at // "tanggal tidak tercatat"')"; else echo "2FA key: belum ada (login pertama akan menampilkan QR baru)"; fi
           c=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://aisign.my.id/api/impor -H 'content-type: application/json' --data '{}')
           echo "$c /api/impor without a token (401 expected)"; [ "$c" = 401 ] || fail=1
