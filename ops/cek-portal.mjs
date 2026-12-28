@@ -17,10 +17,11 @@ const STORE = {
     const t = await r.text();
     return { async text() { return t; }, async json() { return JSON.parse(t); } };
   },
-  async list({ prefix = '', cursor, limit = 1000 } = {}) {
+  async list({ prefix = '', cursor, startAfter, limit = 1000 } = {}) {
     panggilan++;
     const q = new URLSearchParams({ prefix, per_page: String(Math.min(limit, 1000)) });
     if (cursor) q.set('cursor', cursor);
+    if (startAfter) q.set('start_after', startAfter);
     const r = await fetch(`${dasar}?${q}`, { headers: H });
     const j = await r.json();
     if (!j.success) throw new Error(`R2 list ${r.status}`);

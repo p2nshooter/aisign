@@ -4,8 +4,12 @@ import { createHmac } from 'node:crypto';
 import * as Instagram from '../src/instagram.js';
 import * as Facebook from '../src/facebook.js';
 import worker from '../src/index.js';
-import { PLATFORM, BISNIS } from '../src/bisnis.js';
-import { ADAPTOR, cfgBawaan } from '../src/pusat.js';
+import * as Ayrshare from '../src/ayrshare.js';
+import { PLATFORM, bisnisDari } from '../src/bisnis.js';
+import { ADAPTOR } from '../src/pusat.js';
+
+const MUSEUM = bisnisDari('axto-io'), RUBIY = bisnisDari('rubiy');
+const IG = 'private/oauth/instagram.json', FB = 'private/oauth/facebook.json';
 
 function toko(awal = {}) {
   const m = new Map(Object.entries(awal).map(([k, v]) => [k, JSON.stringify(v)]));
@@ -18,75 +22,136 @@ function palsu(jawab) {
 }
 const item = { teks: 'Karya baru', tautan: 'https://axto.io', tagar: ['nft', 'base'], gambar: 'https://axto.io/a.png', alt: 'gambar' };
 
-test('Instagram dan Facebook terdaftar, semua kanal bawaannya mati', () => {
-  assert.ok(PLATFORM.instagram.maks <= 50 && PLATFORM.facebook.maks > 0);
-  assert.ok(ADAPTOR.instagram && ADAPTOR.facebook);
-  const axto = BISNIS.find((b) => b.id === 'axto-io');
-  const c = cfgBawaan(axto);
-  assert.equal(c.aktif, false);
-  for (const k of ['instagram', 'facebook']) assert.equal(c.kanal[k].aktif, false);
+const tanpaTunggu = async () => {};
+const AKUN = [{ id: '111', nama: '@lain' }, { id: '1789', nama: '@flagship_2026' }];
+
+test('Instagram, Facebook dan Ayrshare terdaftar dengan batas yang aman', () => {
+  assert.ok(PLATFORM.instagram.maks <= 100 && PLATFORM.facebook.maks > 0);
+  assert.ok(ADAPTOR.instagram && ADAPTOR.facebook && ADAPTOR.ayrshare);
 });
 
-test('Instagram: token dari secret dipakai, gambar dibuat lalu diterbitkan', async () => {
-  const env = { STORE: toko(), INSTAGRAM_ACCESS_TOKEN: 'IGAAtokenrahasia' };
-  assert.equal(await Instagram.masalah(env), null);
-  const f = palsu((u) => (u.includes('/me?') ? [200, { user_id: '1789', username: 'flagship_2026' }] : u.endsWith('/media') ? [200, { id: 'c1' }] : u.includes('/c1?') ? [200, { status_code: 'FINISHED' }] : u.endsWith('/media_publish') ? [200, { id: 'p9' }] : [200, { permalink: 'https://www.instagram.com/p/x/' }]));
-  const r = await Instagram.kirim(env, {}, item, f, async () => {});
-  assert.deepEqual(r, { urn: 'p9', url: 'https://www.instagram.com/p/x/' });
-  assert.ok(f.calls.every((c) => c.url.startsWith('https://graph.instagram.com/')));
+test('Instagram: token System User menjangkau beberapa akun; setiap situs memakai akunnya sendiri', async () => {
+  const env = { STORE: toko(), INSTAGRAM_ACCESS_TOKEN: 'EAAsistem' };
+  const f = palsu((u) => (u.includes('/me?') ? [200, { assigned_instagram_accounts: { data: AKUN.map((x) => ({ id: x.id, username: x.nama.slice(1) })) } }]
+    : u.includes('/me/accounts?') ? [200, { data: [] }]
+      : u.endsWith('/media') ? [200, { id: 'c1' }]
+        : u.includes('/c1?') ? [200, { status_code: 'FINISHED' }]
+          : u.endsWith('/media_publish') ? [200, { id: 'p9' }] : [200, { permalink: 'https://www.instagram.com/p/x/' }]));
+  assert.equal(await Instagram.rawatToken(env, null, f), 'ok');
+  assert.deepEqual(JSON.parse(env.STORE.m.get(IG)).akun, AKUN);
+  assert.equal(await Instagram.masalah(env, MUSEUM, {}), null);
+  assert.match(await Instagram.masalah(env, RUBIY, {}), /Pilih akun/);
+  assert.equal(await Instagram.masalah(env, RUBIY, { org: '111' }), null);
+  assert.deepEqual(await Instagram.kirim(env, MUSEUM, {}, item, f, tanpaTunggu), { urn: 'p9', url: 'https://www.instagram.com/p/x/' });
+  assert.ok(f.calls.every((c) => c.url.startsWith('https://graph.facebook.com/')));
   assert.ok(f.calls.find((c) => c.url.endsWith('/1789/media')).body.includes('image_url='));
-  // token tidak pernah keluar ke portal
-  assert.ok(!JSON.stringify(await Instagram.keadaan(env)).includes('IGAA'));
+  await Instagram.kirim(env, RUBIY, { org: '111' }, item, f, tanpaTunggu);
+  assert.ok(f.calls.some((c) => c.url.endsWith('/111/media_publish')));
+  await assert.rejects(Instagram.kirim(env, RUBIY, {}, item, f, tanpaTunggu), /Pilih akun/);
+  assert.ok(!JSON.stringify(await Instagram.keadaan(env, MUSEUM, {})).includes('EAA')); // token tidak pernah keluar ke portal
 });
 
-test('Instagram menolak konten tanpa gambar tanpa memanggil Meta', async () => {
-  const f = palsu(() => [200, {}]);
-  await assert.rejects(Instagram.kirim({ STORE: toko(), INSTAGRAM_ACCESS_TOKEN: 'IGAAx' }, {}, { teks: 'hanya teks' }, f), /butuh gambar/);
+test('Instagram menolak konten tanpa gambar tanpa memanggil Meta; gambar yang ditolak dilaporkan', async () => {
+  const env = { STORE: toko({ [IG]: { access_token: 'EAAx', akun: AKUN } }) };
+  const f = palsu((u) => (u.endsWith('/media') ? [200, { id: 'c1' }] : [200, { status_code: 'ERROR', status: 'Error: aspect ratio' }]));
+  await assert.rejects(Instagram.kirim(env, MUSEUM, {}, { teks: 'hanya teks' }, f), /butuh gambar/);
   assert.equal(f.calls.length, 0);
+  await assert.rejects(Instagram.kirim(env, MUSEUM, {}, item, f, tanpaTunggu), (e) => e.pasti === true && /aspect ratio/.test(e.message));
 });
 
-test('Instagram: token secret baru menggantikan salinan lama; sambungan OAuth tidak ditimpa secret yang sama', async () => {
-  const env = { STORE: toko({ 'private/oauth/instagram.json': { access_token: 'IGAAlama', asal_secret: 'beda' } }), INSTAGRAM_ACCESS_TOKEN: 'IGAAbaru' };
-  assert.equal(await Instagram.rawatToken(env, palsu(() => [200, {}])), 'ok');
-  assert.equal(JSON.parse(env.STORE.m.get('private/oauth/instagram.json')).access_token, 'IGAAbaru');
-  const env2 = { STORE: toko({ 'private/oauth/instagram.json': { access_token: 'IGAAoauth' } }), INSTAGRAM_ACCESS_TOKEN: 'IGAAbaru' };
-  await Instagram.rawatToken(env2, palsu(() => [200, {}]));
-  assert.equal(JSON.parse(env2.STORE.m.get('private/oauth/instagram.json')).access_token, 'IGAAoauth');
+test('Instagram: token secret baru menggantikan salinan lama; sambungan tombol tidak ditimpa secret yang sama', async () => {
+  const jawab = palsu((u) => (u.includes('/me?') ? [200, { user_id: '5', username: 'baru' }] : [200, {}]));
+  const env = { STORE: toko({ [IG]: { access_token: 'IGAAlama', asal_secret: 'beda' } }), INSTAGRAM_ACCESS_TOKEN: 'IGAAbaru' };
+  assert.equal(await Instagram.rawatToken(env, null, jawab), 'ok');
+  assert.equal(JSON.parse(env.STORE.m.get(IG)).access_token, 'IGAAbaru');
+  assert.deepEqual(JSON.parse(env.STORE.m.get(IG)).akun, [{ id: '5', nama: '@baru' }]);
+  const env2 = { STORE: toko({ [IG]: { access_token: 'IGAAoauth', at: new Date().toISOString() } }), INSTAGRAM_ACCESS_TOKEN: 'IGAAbaru' };
+  await Instagram.rawatToken(env2, null, jawab);
+  assert.equal(JSON.parse(env2.STORE.m.get(IG)).access_token, 'IGAAoauth');
 });
 
-test('Halaman Facebook: foto bila ada gambar, teks dengan tautan bila tidak', async () => {
-  const env = { STORE: toko(), FACEBOOK_PAGE_ACCESS_TOKEN: 'EAAhalaman123456' };
-  const f = palsu((u) => (u.includes('/me?') ? [200, { id: '555', name: 'Halaman AXTO' }] : u.endsWith('/photos') ? [200, { id: 'ph1', post_id: '555_1' }] : [200, { id: '555_2' }]));
-  assert.equal((await Facebook.kirim(env, {}, item, f)).url, 'https://www.facebook.com/555_1');
-  const r = await Facebook.kirim(env, {}, { teks: 'Halo', tautan: 'https://axto.io' }, f);
-  assert.equal(r.urn, '555_2');
-  const feed = f.calls.find((c) => c.url.endsWith('/555/feed'));
-  assert.ok(feed.body.includes('link=https'));
-  assert.equal(f.calls.filter((c) => c.url.includes('/me?')).length, 1); // ID Halaman dicatat sekali
-  assert.equal((await Facebook.keadaan(env)).halaman, 'Halaman AXTO');
-  assert.equal(await Facebook.masalah({ STORE: toko() }), 'Isi secret FACEBOOK_PAGE_ACCESS_TOKEN di repository aisign.');
+test('Halaman Facebook: daftar dari token, dipilih per situs, foto bila ada gambar, teks dengan tautan bila tidak', async () => {
+  const env = { STORE: toko(), FACEBOOK_PAGE_ACCESS_TOKEN: 'EAApengguna' };
+  const f = palsu((u) => (u.includes('/me/accounts?') ? [200, { data: [{ id: '555', name: 'AXTO', access_token: 'EAAh1' }, { id: '777', name: 'Rubiy', access_token: 'EAAh2' }] }] : u.endsWith('/photos') ? [200, { id: 'ph1', post_id: '555_1' }] : [200, { id: '777_2' }]));
+  assert.equal(await Facebook.rawatToken(env, null, f), 'ok');
+  assert.match(await Facebook.masalah(env, MUSEUM, {}), /Pilih Halaman/);
+  assert.equal(await Facebook.masalah(env, MUSEUM, { org: '555' }), null);
+  assert.equal((await Facebook.kirim(env, MUSEUM, { org: '555' }, item, f)).url, 'https://www.facebook.com/555_1');
+  assert.equal((await Facebook.kirim(env, RUBIY, { org: '777' }, { teks: 'Halo', tautan: 'https://rubiy.de' }, f)).urn, '777_2');
+  assert.ok(f.calls.find((c) => c.url.endsWith('/777/feed')).body.includes('link=https'));
+  assert.ok(f.calls.find((c) => c.url.endsWith('/777/feed')).body.includes('EAAh2'));
+  const k = await Facebook.keadaan(env, MUSEUM, { org: '555' });
+  assert.deepEqual([k.tersambung, k.akun, k.pilihan], [true, 'AXTO', [{ id: '555', nama: 'AXTO' }, { id: '777', nama: 'Rubiy' }]]);
+  assert.ok(!JSON.stringify(k).includes('EAA'));
+  await assert.rejects(Facebook.kirim(env, MUSEUM, {}, item, f), /Pilih Halaman/);
+  const panggilan = f.calls.length;
+  assert.equal(await Facebook.rawatToken(env, null, f), 'ok'); // daftar tidak dibaca ulang sebelum 6 jam
+  assert.equal(f.calls.length, panggilan);
+  assert.match(await Facebook.masalah({ STORE: toko() }, MUSEUM, {}), /Sambungkan Facebook/);
+});
+
+test('Halaman Facebook: token milik satu Halaman juga dikenali; token Instagram tanpa izin Halaman tidak dianggap Halaman', async () => {
+  const env = { STORE: toko(), FACEBOOK_PAGE_ACCESS_TOKEN: 'EAAhalaman', INSTAGRAM_ACCESS_TOKEN: 'EAAsistem' };
+  const f = palsu((u) => (u.includes('/me/accounts?') ? [200, { data: [] }] : [200, u.includes('EAAhalaman') ? { id: '555', name: 'AXTO', category: 'Museum' } : { id: '1', name: 'aisign System User' }]));
+  assert.equal(await Facebook.rawatToken(env, null, f), 'ok');
+  assert.deepEqual(JSON.parse(env.STORE.m.get(FB)).halaman.map((x) => x.id), ['555']);
+  assert.equal(await Facebook.rawatToken({ STORE: toko(), INSTAGRAM_ACCESS_TOKEN: 'EAAsistem' }, null, f), 'tidak_tersambung');
+});
+
+test('Ayrshare: satu permintaan untuk beberapa platform, batas teks per platform, kuota bulanan dihormati', async () => {
+  const now = Date.parse('2026-12-28T10:00:00Z');
+  const env = { STORE: toko(), AYRSHARE_API_KEY: 'kunci' };
+  const f = palsu((u) => (u.endsWith('/user') ? [200, { activeSocialAccounts: ['bluesky', 'threads', 'pinterest', 'gmb'], displayNames: [{ platform: 'bluesky', username: 'axto-io' }, { platform: 'gmb', displayName: 'Vila' }], monthlyPostCount: 3, monthlyPostQuota: 20 }]
+    : [200, { status: 'error', id: 'a1', postIds: [{ status: 'success', platform: 'bluesky', postUrl: 'https://bsky.app/p/1' }], errors: [{ platform: 'threads', message: 'sibuk' }] }]));
+  assert.equal(await Ayrshare.rawatToken(env, null, f, now), 'ok');
+  assert.equal(await Ayrshare.rawatToken(env, null, f, now + 3_600_000), 'ok');
+  assert.equal(f.calls.filter((c) => c.url.endsWith('/user')).length, 1);
+  const kc = { tujuan: ['bluesky', 'threads', 'pinterest', 'linkedin'] };
+  assert.equal(await Ayrshare.masalah(env, MUSEUM, kc, now), null);
+  assert.match(await Ayrshare.masalah(env, MUSEUM, { tujuan: [] }, now), /Centang/);
+  const r = await Ayrshare.kirim(env, MUSEUM, kc, { ...item, teks: 'Panjang sekali. '.repeat(60) }, f, null, now);
+  assert.equal(r.url, 'https://bsky.app/p/1');
+  assert.deepEqual(r.rincian.map((x) => `${x.platform}:${x.status}`), ['bluesky:terbit', 'threads:gagal']);
+  const b = JSON.parse(f.calls.find((c) => c.url.endsWith('/post')).body);
+  assert.deepEqual(b.platforms, ['bluesky', 'threads', 'pinterest']); // LinkedIn tidak tersambung di Ayrshare; GMB tidak dipilih situs ini
+  assert.ok([...b.post.bluesky].length <= 300 && [...b.post.threads].length <= 500 && b.post.bluesky.includes('https://axto.io'));
+  assert.equal(b.pinterestOptions.link, 'https://axto.io');
+  assert.deepEqual((await Ayrshare.keadaan(env, MUSEUM, kc, now)).kuota, { terpakai: 4, batas: 20 });
+  const s = JSON.parse(env.STORE.m.get('private/ayrshare.json')); env.STORE.m.set('private/ayrshare.json', JSON.stringify({ ...s, terpakai: 20 }));
+  assert.match(await Ayrshare.masalah(env, MUSEUM, kc, now), /habis/);
+  assert.equal(await Ayrshare.masalah(env, MUSEUM, kc, Date.parse('2027-01-01T01:00:00Z')), null); // bulan baru
 });
 
 test('Meta: penghapusan data Instagram dan Facebook memeriksa signed_request', async () => {
-  const STORE = toko({ 'private/oauth/instagram.json': { access_token: 'IGAAx' } });
-  const env = { STORE, INSTAGRAM_APP_SECRET: 'rahasia-ig', FACEBOOK_APP_SECRET: 'rahasia-fb' };
+  const STORE = toko({ [IG]: { access_token: 'IGAAx' } });
+  const env = { STORE, INSTAGRAM_APP_ID: '1', INSTAGRAM_APP_SECRET: 'rahasia-ig', FACEBOOK_APP_ID: '2', FACEBOOK_APP_SECRET: 'rahasia-fb' };
   const muatan = Buffer.from(JSON.stringify({ algorithm: 'HMAC-SHA256', user_id: '9' })).toString('base64url');
   const kirim = (jalan, rahasia) => worker.fetch(new Request(`https://aisign.my.id/oauth/${jalan}`, { method: 'POST', body: new URLSearchParams({ signed_request: `${createHmac('sha256', rahasia).update(muatan).digest('base64url')}.${muatan}` }) }), env);
   assert.equal((await kirim('instagram/delete', 'salah')).status, 400);
-  assert.ok(STORE.m.has('private/oauth/instagram.json'));
+  assert.ok(STORE.m.has(IG));
   const r = await kirim('instagram/delete', 'rahasia-ig');
   const j = await r.json();
   assert.match(j.confirmation_code, /^[0-9a-f]{16}$/);
-  assert.ok(!STORE.m.has('private/oauth/instagram.json'));
+  assert.ok(!STORE.m.has(IG));
   assert.equal((await worker.fetch(new Request(j.url), env)).status, 200);
   assert.deepEqual(await (await kirim('facebook/uninstall', 'rahasia-fb')).json(), { ok: true });
 });
 
-test('OAuth Instagram: kode ditukar, token pendek jadi panjang, disimpan di R2', async () => {
-  const STORE = toko({ 'private/social-credentials.json': {} });
-  const env = { STORE, INSTAGRAM_APP_ID: '123456789', INSTAGRAM_APP_SECRET: 'rahasia-ig', ADMIN_PASSWORD: 'x' };
-  // ambil state yang sah dari /mulai lewat sesi palsu tidak mungkin di sini; cukup periksa /mulai tanpa sesi dialihkan ke /masuk
-  const r = await worker.fetch(new Request('https://aisign.my.id/oauth/instagram/mulai'), env);
-  assert.equal(r.status, 302);
-  assert.match(r.headers.get('location'), /\/masuk$/);
+test('tombol Sambungkan butuh sesi admin', async () => {
+  const env = { STORE: toko(), FACEBOOK_APP_ID: '2', FACEBOOK_APP_SECRET: 's' };
+  for (const p of ['instagram', 'facebook']) {
+    const r = await worker.fetch(new Request(`https://aisign.my.id/oauth/${p}/mulai?bisnis=axto-io`), env);
+    assert.equal(r.status, 302);
+    assert.match(r.headers.get('location'), /\/masuk$/);
+  }
+});
+
+test('gambar promosi: folder /media/ terbuka untuk media sosial, sisanya tertutup', async () => {
+  const STORE = toko(); STORE.m.set('aisign/media/rubiy/a-1.jpg', 'JPEG'); STORE.m.set('private/x.jpg', 'RAHASIA');
+  const g = (p) => worker.fetch(new Request(`https://aisign.my.id${p}`), { STORE });
+  assert.equal((await g('/media/rubiy/a-1.jpg')).status, 200);
+  assert.equal((await g('/media/rubiy/a-1.jpg')).headers.get('content-type'), 'image/jpeg');
+  assert.equal((await g('/media/rubiy/tidak-ada.jpg')).status, 404);
+  assert.equal((await g('/media/../../private/x.jpg')).status, 404);
+  assert.match(await (await g('/robots.txt')).text(), /Allow: \/media\//);
 });

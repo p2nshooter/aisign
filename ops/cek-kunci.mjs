@@ -157,6 +157,65 @@ async function facebook() {
   catat('Halaman Facebook', 'secret FACEBOOK_PAGE_ACCESS_TOKEN', r.s === 200 ? 'tersambung' : `ditolak (${r.s})`, r.s === 200 ? String(r.j?.name ?? '') : String(r.j?.error?.message ?? '').slice(0, 100));
 }
 
+/* ── Token Meta: jenis, izin, Halaman dan akun Instagram yang bisa dijangkau; kecocokan secret aplikasi ── */
+async function meta() {
+  const G = 'https://graph.facebook.com/v21.0';
+  const pasang = async (nama, host, id, secret) => {
+    if (!ada(id) || !ada(secret)) return;
+    const r = await dapat(`${host}?${new URLSearchParams({ client_id: id.trim(), client_secret: secret.trim(), grant_type: 'client_credentials' })}`);
+    catat('Meta (pasangan ID + secret)', nama, r.j?.access_token ? 'cocok' : `tidak cocok (${r.s})`, String(r.j?.error?.message ?? r.j?.error_message ?? '').slice(0, 120));
+  };
+  await pasang('THREADS_APP_ID + THREADS_APP_SECRET', 'https://graph.threads.net/oauth/access_token', E.THREADS_APP_ID, E.THREADS_APP_SECRET);
+  await pasang('FACEBOOK_APP_ID + THREADS_APP_SECRET', `${G}/oauth/access_token`, E.FACEBOOK_APP_ID, E.THREADS_APP_SECRET);
+  await pasang('FACEBOOK_APP_ID + FACEBOOK_APP_SECRET', `${G}/oauth/access_token`, E.FACEBOOK_APP_ID, E.FACEBOOK_APP_SECRET);
+  const t = String(E.INSTAGRAM_ACCESS_TOKEN ?? '').trim();
+  if (!t || t.startsWith('IG')) return;
+  const d = (await dapat(`${G}/debug_token?${new URLSearchParams({ input_token: t, access_token: ada(E.FACEBOOK_APP_SECRET) ? `${E.FACEBOOK_APP_ID.trim()}|${E.FACEBOOK_APP_SECRET.trim()}` : t })}`)).j?.data ?? {};
+  catat('Meta (token)', 'secret INSTAGRAM_ACCESS_TOKEN', d.is_valid ? `sah · ${d.type ?? ''}` : 'tidak sah', `aplikasi: ${d.application ?? '-'} · berlaku: ${d.expires_at ? new Date(d.expires_at * 1000).toISOString().slice(0, 10) : 'tanpa batas'} · izin: ${(d.scopes ?? []).join(', ') || '-'}`);
+  const z = await dapat(`${G}/me/permissions?access_token=${encodeURIComponent(t)}`);
+  catat('Meta (izin token)', 'me/permissions', z.s === 200 ? `${(z.j?.data ?? []).filter((x) => x.status === 'granted').length} izin` : `ditolak (${z.s})`, z.s === 200 ? (z.j?.data ?? []).map((x) => `${x.permission}${x.status === 'granted' ? '' : ` (${x.status})`}`).join(', ') : String(z.j?.error?.message ?? '').slice(0, 160));
+  for (const kolom of ['instagram_business_accounts{username}', 'assigned_pages{name}', 'businesses{name}', 'accounts{name}', 'assigned_instagram_accounts{username}']) {
+    const r = await dapat(`${G}/me?${new URLSearchParams({ fields: kolom, access_token: t })}`);
+    const n = kolom.replace(/\{.*/, '');
+    catat('Meta (aset)', n, r.s === 200 ? `${r.j?.[n]?.data?.length ?? 0}` : `ditolak (${r.s})`, r.s === 200 ? (r.j?.[n]?.data ?? []).map((x) => x.username ? `@${x.username}` : x.name).join(' · ') : String(r.j?.error?.message ?? '').slice(0, 120));
+  }
+  const daftar = (await dapat(`${G}/me?${new URLSearchParams({ fields: 'assigned_instagram_accounts{id,username}', access_token: t })}`)).j?.assigned_instagram_accounts?.data ?? [];
+  for (const x of daftar) {
+    const p = await dapat(`${G}/${x.id}?${new URLSearchParams({ fields: 'username,name,biography,website,media_count,followers_count', access_token: t })}`);
+    const l = await dapat(`${G}/${x.id}/content_publishing_limit?${new URLSearchParams({ fields: 'quota_usage,config', access_token: t })}`);
+    catat('Instagram (siap posting?)', `@${x.username}`, l.s === 200 ? 'bisa memposting' : `ditolak (${l.s})`, `profil ${p.s}${p.s === 200 ? ` (${p.j.name ?? ''} · ${String(p.j.biography ?? '').replace(/\s+/g, ' ').slice(0, 150)} · ${p.j.website ?? '-'} · ${p.j.media_count} posting, ${p.j.followers_count} pengikut)` : ` ${String(p.j?.error?.message ?? '').slice(0, 100)}`} · ${l.s === 200 ? `terpakai ${l.j?.data?.[0]?.quota_usage ?? '?'} dari ${l.j?.data?.[0]?.config?.quota_total ?? '?'}` : String(l.j?.error?.message ?? '').slice(0, 140)}`);
+  }
+  for (const jalur of ['me/accounts', 'me/assigned_pages']) {
+    const r = await dapat(`${G}/${jalur}?${new URLSearchParams({ fields: 'name,tasks,instagram_business_account{username}', limit: '50', access_token: t })}`);
+    catat('Meta (Halaman)', jalur, r.s === 200 ? `${r.j?.data?.length ?? 0} Halaman` : `ditolak (${r.s})`, r.s === 200 ? (r.j?.data ?? []).map((h) => `${h.name} [${(h.tasks ?? []).join('/')}]${h.instagram_business_account ? ` → Instagram @${h.instagram_business_account.username ?? '?'}` : ''}`).join(' · ') : String(r.j?.error?.message ?? '').slice(0, 160));
+  }
+  const ig = await dapat(`${G}/me/assigned_business_asset_groups?limit=5&access_token=${encodeURIComponent(t)}`);
+  if (ig.s === 200 && ig.j?.data?.length) catat('Meta (grup aset)', 'me/assigned_business_asset_groups', `${ig.j.data.length}`);
+}
+
+/* ── Kunci per situs: PINTEREST_APP_ID_<SITUS> + PINTEREST_APP_SECRET_<SITUS>, LINKEDIN_CLIENT_ID_<SITUS> + LINKEDIN_SECRET_ID_<SITUS> ── */
+async function perSitus() {
+  for (const [n, id] of Object.entries(E)) {
+    let m = /^PINTEREST_APP_ID_(\w+)$/.exec(n);
+    if (m && ada(id)) {
+      const secret = E[`PINTEREST_APP_SECRET_${m[1]}`];
+      if (!ada(secret)) { catat('Pinterest per situs', m[1], 'secret belum ada'); continue; }
+      const r = await dapat('https://api.pinterest.com/v5/oauth/token', { method: 'POST', headers: { authorization: `Basic ${btoa(`${id.trim()}:${secret.trim()}`)}`, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'boards:read,boards:write,pins:read,pins:write,user_accounts:read' }) });
+      if (!r.j?.access_token) { catat('Pinterest per situs', m[1], `ditolak (${r.s})`, String(r.j?.message ?? r.j?.error ?? '').slice(0, 160)); continue; }
+      const h = { headers: { authorization: `Bearer ${r.j.access_token}` } };
+      const [u, b] = [await dapat('https://api.pinterest.com/v5/user_account', h), await dapat('https://api.pinterest.com/v5/boards?page_size=25', h)];
+      catat('Pinterest per situs', m[1], 'tersambung', `akun ${u.s === 200 ? `@${u.j?.username} (${u.j?.business_name ?? u.j?.account_type ?? ''})` : u.s} · papan ${b.s === 200 ? (b.j?.items ?? []).map((x) => x.name).join(', ') || 'belum ada' : `${b.s} ${String(b.j?.message ?? '').slice(0, 80)}`} · izin ${r.j.scope}`);
+    }
+    m = /^LINKEDIN_CLIENT_ID_(\w+)$/.exec(n);
+    if (m && ada(id)) {
+      const secret = E[`LINKEDIN_SECRET_ID_${m[1]}`] || E[`LINKEDIN_CLIENT_SECRET_${m[1]}`];
+      if (!ada(secret)) { catat('LinkedIn per situs', m[1], 'secret belum ada'); continue; }
+      const r = await dapat('https://www.linkedin.com/oauth/v2/accessToken', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id.trim(), client_secret: secret.trim() }) });
+      catat('LinkedIn per situs', m[1], r.s === 200 || (r.j?.error && r.j.error !== 'invalid_client') ? 'pasangan dikenali' : `ditolak (${r.s})`, String(r.j?.error_description ?? r.j?.error ?? '').slice(0, 120));
+    }
+  }
+}
+
 /* ── Secret lain yang sering dipakai (hanya ada/tidak) ── */
 function lain() {
   const nama = ['FACEBOOK_PAGE_ACCESS_TOKEN', 'INSTAGRAM_ACCESS_TOKEN', 'TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET', 'BLUESKY_HANDLE', 'BLUESKY_APP_PASSWORD', 'PINTEREST_ACCESS_TOKEN', 'THREADS_ACCESS_TOKEN', 'X_API_KEY', 'X_API_SECRET', 'X_ACCESS_TOKEN', 'X_ACCESS_TOKEN_SECRET', 'LINKEDIN_ACCESS_TOKEN'];
@@ -166,7 +225,7 @@ function lain() {
 
 const cred = (await r2('private/social-credentials.json')) ?? {};
 catat('R2 privat aisign', 'social-credentials.json', Object.keys(cred).length ? 'ada' : 'tidak ada', Object.keys(cred).length ? `bagian: ${Object.keys(cred).join(', ')}` : '');
-for (const f of [ayrshare, () => linkedin(cred), () => pinterest(cred), () => threads(cred), telegram, () => x(cred), youtube, instagram, facebook, lain]) {
+for (const f of [ayrshare, () => linkedin(cred), () => pinterest(cred), () => threads(cred), telegram, () => x(cred), youtube, instagram, facebook, meta, perSitus, lain]) {
   try { await f(); } catch (e) { catat('pemeriksa', '-', 'galat', String(e?.message || e).slice(0, 100)); }
 }
 const teks = ['| Media | Sumber kunci | Hasil | Keterangan |', '|---|---|---|---|', ...baris.map((b) => `| ${b.platform} | ${b.sumber} | ${b.status} | ${b.ket.replace(/\|/g, '/')} |`)].join('\n');
