@@ -20,5 +20,15 @@ ULYAH_API = "https://api.ulyah.com"
 binding = "STORE"
 bucket_name = "aisign-data"
 
+# LinkedIn otomatis (28 Des 2026, dipindah dari guardian-ai): cron memeriksa jadwal posting harian setiap 10 menit.
+[triggers]
+crons = ["*/10 * * * *"]
+
+# Gambar kartu posting LinkedIn, dibuat oleh promosi/linkedin/build-images.mjs saat deploy (tidak disimpan di git).
+# Rute lain tetap ditangani Worker (beranda = login admin + 2FA).
+[assets]
+directory = "public"
+binding = "ASSETS"
+
 [observability]
 enabled = true
