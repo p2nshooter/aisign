@@ -216,6 +216,40 @@ async function perSitus() {
   }
 }
 
+/* ── Alamat balik yang terdaftar di setiap aplikasi, dan masuk lewat kode perangkat (tanpa alamat balik) ── */
+async function alamatBalik() {
+  const buka = async (url) => { try { const r = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36', accept: 'text/html,application/json' }, signal: AbortSignal.timeout(20000) }); return { s: r.status, u: r.url.split('?')[0], t: await r.text() }; } catch (e) { return { s: 0, u: '', t: String(e?.message || e) }; } };
+  const bersih = (t) => t.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const cari = (t) => (/[^.{}]{0,80}(redirect[ _]ur[il]|whitelisted|URL Blocked)[^.{}]{0,80}/i.exec(bersih(t))?.[0] ?? '').trim();
+  const uji = async (media, nama, dasar, id, alamat, scope) => {
+    for (const a of alamat) {
+      const r = await buka(`${dasar}?${new URLSearchParams({ client_id: id.trim(), redirect_uri: a, response_type: 'code', scope, state: 'cek' })}`);
+      const g = cari(r.t);
+      catat(`Alamat balik ${media}`, nama, g ? 'belum terdaftar' : `diterima (${r.s})`, `${a} · ${g || r.u}`.slice(0, 220));
+    }
+  };
+  const asal = 'https://aisign.my.id';
+  if (ada(E.THREADS_APP_ID)) await uji('Threads', 'THREADS_APP_ID', 'https://threads.com/oauth/authorize', E.THREADS_APP_ID, [`${asal}/oauth/threads/callback`, `${asal}/oauth/threads/callback/`, `${asal}/`], 'threads_basic');
+  if (ada(E.FACEBOOK_APP_ID)) await uji('Facebook', 'FACEBOOK_APP_ID', 'https://www.facebook.com/v26.0/dialog/oauth', E.FACEBOOK_APP_ID, [`${asal}/oauth/facebook/callback`], 'pages_show_list');
+  for (const [n, id] of Object.entries(E)) {
+    if (!ada(id)) continue;
+    let m = /^PINTEREST_APP_ID_(\w+)$/.exec(n);
+    if (m) await uji('Pinterest', m[1], 'https://www.pinterest.com/oauth/', id, ['https://xaa.es/pinterest/callback', `${asal}/oauth/pinterest/callback`], 'boards:read');
+    m = /^LINKEDIN_CLIENT_ID_(\w+)$/.exec(n);
+    if (m) await uji('LinkedIn', m[1], 'https://www.linkedin.com/oauth/v2/authorization', id, [`${asal}/oauth/linkedin/callback`, 'https://axto.dev/api/social/linkedin/callback'], 'openid profile w_member_social');
+  }
+  if (ada(E.FACEBOOK_APP_ID) && ada(E.FACEBOOK_APP_SECRET)) {
+    const G = 'https://graph.facebook.com/v26.0', at = `${E.FACEBOOK_APP_ID.trim()}|${E.FACEBOOK_APP_SECRET.trim()}`;
+    for (const kolom of ['name,link', 'website_url', 'app_domains', 'privacy_policy_url', 'terms_of_service_url', 'deauth_callback_url', 'supported_platforms', 'restrictions']) {
+      const r = await dapat(`${G}/${E.FACEBOOK_APP_ID.trim()}?${new URLSearchParams({ fields: kolom, access_token: at })}`);
+      const { id: _id, ...isi } = r.j ?? {};
+      catat('Aplikasi Meta (pengaturan)', kolom, r.s === 200 ? 'terbaca' : `ditolak (${r.s})`, r.s === 200 ? JSON.stringify(isi).slice(0, 200) : String(r.j?.error?.message ?? '').slice(0, 140));
+    }
+    const d = await dapat(`${G}/device/login`, { method: 'POST', body: new URLSearchParams({ access_token: at, scope: 'pages_show_list,pages_read_engagement,pages_manage_posts' }) });
+    catat('Facebook (kode perangkat)', 'device/login', d.j?.user_code ? 'menyala' : `tidak bisa (${d.s})`, String(d.j?.error?.error_user_msg ?? d.j?.error?.message ?? '').slice(0, 160));
+  }
+}
+
 /* ── Secret lain yang sering dipakai (hanya ada/tidak) ── */
 function lain() {
   const nama = ['FACEBOOK_PAGE_ACCESS_TOKEN', 'INSTAGRAM_ACCESS_TOKEN', 'TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET', 'BLUESKY_HANDLE', 'BLUESKY_APP_PASSWORD', 'PINTEREST_ACCESS_TOKEN', 'THREADS_ACCESS_TOKEN', 'X_API_KEY', 'X_API_SECRET', 'X_ACCESS_TOKEN', 'X_ACCESS_TOKEN_SECRET', 'LINKEDIN_ACCESS_TOKEN'];
@@ -225,7 +259,7 @@ function lain() {
 
 const cred = (await r2('private/social-credentials.json')) ?? {};
 catat('R2 privat aisign', 'social-credentials.json', Object.keys(cred).length ? 'ada' : 'tidak ada', Object.keys(cred).length ? `bagian: ${Object.keys(cred).join(', ')}` : '');
-for (const f of [ayrshare, () => linkedin(cred), () => pinterest(cred), () => threads(cred), telegram, () => x(cred), youtube, instagram, facebook, meta, perSitus, lain]) {
+for (const f of [ayrshare, () => linkedin(cred), () => pinterest(cred), () => threads(cred), telegram, () => x(cred), youtube, instagram, facebook, meta, perSitus, alamatBalik, lain]) {
   try { await f(); } catch (e) { catat('pemeriksa', '-', 'galat', String(e?.message || e).slice(0, 100)); }
 }
 const teks = ['| Media | Sumber kunci | Hasil | Keterangan |', '|---|---|---|---|', ...baris.map((b) => `| ${b.platform} | ${b.sumber} | ${b.status} | ${b.ket.replace(/\|/g, '/')} |`)].join('\n');

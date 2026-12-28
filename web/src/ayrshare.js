@@ -32,13 +32,14 @@ export async function keadaan(env, _b, kc, now = Date.now()) {
     akun: dipakai.map((a) => `${NAMA[a.platform] ?? a.platform} ${a.nama}`).join(' · '),
     tujuan: akun.filter((a) => TUJUAN.includes(a.platform)).map((a) => ({ id: a.platform, nama: `${NAMA[a.platform]} ${a.nama}` })),
     kuota: c?.batas ? { terpakai: terpakai(c, now), batas: c.batas } : null,
-    catatan: isi(env.AYRSHARE_API_KEY) && !dipakai.length ? (akun.length ? 'Centang minimal satu akun tujuan.' : 'Daftar akun sedang dibaca; muat ulang sebentar lagi.') : '',
+    catatan: isi(env.AYRSHARE_API_KEY) && !dipakai.length ? (akun.length ? '' : 'Daftar akun sedang dibaca; muat ulang sebentar lagi.') : '',
   };
 }
 export async function masalah(env, _b, kc, now = Date.now()) {
   if (!isi(env.AYRSHARE_API_KEY)) return 'Secret AYRSHARE_API_KEY belum ada.';
   const c = await baca(env.STORE, SIMPAN);
-  if (!(c?.akun ?? []).some((a) => (kc?.tujuan ?? []).includes(a.platform))) return 'Centang minimal satu akun tujuan.';
+  if (!c?.akun?.length) return 'Daftar akun Ayrshare sedang dibaca.';
+  if (!c.akun.some((a) => (kc?.tujuan ?? []).includes(a.platform))) return 'Semua akunnya sudah punya jalur sendiri.';
   if (c?.batas && terpakai(c, now) >= c.batas) return `Kuota Ayrshare bulan ini habis (${c.batas} posting); penuh lagi tanggal 1.`;
   return null;
 }

@@ -7,10 +7,14 @@
  *              LINKEDIN_CLIENT_ID_AXTO + LINKEDIN_SECRET_ID_AXTO. Aplikasi Meta (Threads, Instagram, Facebook) dipakai bersama;
  *              akunnya tetap terpisah per situs.
  *   cadangan   R2 privat private/social-credentials.json → situs.<bisnis>.<platform> (diisi dari portal)
- *   sambungan  R2 privat private/oauth/<platform>/<bisnis>.json — satu berkas per situs, tidak pernah dipakai situs lain
+ *   sambungan  R2 privat private/oauth/<platform>/<bisnis>.json. Pemilik, 28 Des 2026: „g usah pilih akun …, kirim aja sesuai
+ *              promosinya tentang apa“ → situs yang belum punya sambungan sendiri memakai sambungan situs lain di platform itu;
+ *              situs berita tidak pernah meminjam, supaya berita dan promosi tidak bercampur di satu akun
  *
  * Nilai kunci tidak pernah dikirim ke browser, ditulis ke log, atau disimpan di repository.
  */
+import { BISNIS } from './bisnis.js';
+
 const KRED = 'private/social-credentials.json';
 
 export const isi = (v) => String(v ?? '').trim();
@@ -38,8 +42,22 @@ export async function aplikasi(env, p, b) {
   const lama = p === 'linkedin' ? k.linkedin?.apps?.[b.kode] : null; // format lama dari guardian-ai
   return { id: isi(lama?.client_id), secret: isi(lama?.client_secret) };
 }
-/** Bacaan kredensial sekali untuk satu putaran (cron atau ringkasan portal). */
-export const siapkan = async (env) => ({ ...env, KRED: (await baca(env.STORE, KRED)) ?? {} });
+/** Untuk satu putaran (cron atau ringkasan portal): kredensial dan sambungan di private/ dibaca dari R2 paling banyak sekali. */
+export async function siapkan(env) {
+  const R = env.STORE, ingat = new Map();
+  const lupa = (k) => ingat.delete(k);
+  const STORE = {
+    get: (k, o) => {
+      if (!k.startsWith('private/')) return R.get(k, o);
+      if (!ingat.has(k)) ingat.set(k, R.get(k).then((x) => (x ? x.text() : null)));
+      return ingat.get(k).then((t) => (t === null ? null : { text: async () => t }));
+    },
+    put: (k, ...r) => { lupa(k); return R.put(k, ...r); },
+    delete: (k) => { lupa(k); return R.delete(k); },
+    list: (o) => R.list(o),
+  };
+  return { ...env, STORE, KRED: (await baca(STORE, KRED)) ?? {} };
+}
 
 /** Simpan ID dan secret aplikasi dari portal untuk satu situs (digabung; kunci lain tidak disentuh). */
 export async function simpanAplikasi(env, p, b, { id, rahasia } = {}) {
@@ -54,6 +72,22 @@ export async function simpanAplikasi(env, p, b, { id, rahasia } = {}) {
 
 export const jalurToken = (p, bisnisId) => `private/oauth/${p}/${bisnisId}.json`;
 export const bacaToken = (env, p, b) => baca(env.STORE, jalurToken(p, b.id));
+/** Sambungan yang dipakai situs ini: miliknya sendiri, atau yang pertama ditemukan dari situs promosi lain (`dari` = nama situsnya). */
+export async function sambungan(env, p, b) {
+  const sendiri = await bacaToken(env, p, b);
+  if (sendiri?.access_token || b.umpan) return sendiri;
+  for (const x of BISNIS) {
+    if (x.id === b.id || x.umpan || !x.kanal.some((k) => k.platform === p)) continue;
+    const t = await bacaToken(env, p, x);
+    if (t?.access_token) return { ...t, dari: x.nama };
+  }
+  return null;
+}
+/** Angka tetap dari sebuah nama: memilih akun secara acak tetapi selalu sama untuk situs yang sama. */
+export const undi = (teks, n) => [...String(teks)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) % n;
+const ringkasNama = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Akun yang namanya menyebut situs ini (mis. Halaman „Rubiy“ untuk rubiy.de). */
+export const cocokNama = (b, daftar) => { const n = [b.papan?.split('·')[0], b.nama.replace(/\(.*|—.*/g, ''), b.situs?.[0]?.split('.')[0]].map(ringkasNama).filter((x) => x.length > 3); return daftar.find((x) => n.some((y) => ringkasNama(x.nama).includes(y))) ?? null; };
 export const tulisToken = (env, p, b, v) => tulis(env.STORE, jalurToken(p, b.id), v);
 
 /** Galat dari sebuah platform; `pasti` = posting pasti tidak terbit (aman dicoba lagi nanti). */

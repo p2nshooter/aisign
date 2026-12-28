@@ -2,11 +2,11 @@
  * Adaptor Threads untuk pusat autopost (pemilik, 28 Des 2026: „central kan semuanya skrg melalui aisign“).
  *
  *   aplikasi   secret THREADS_APP_ID + THREADS_APP_SECRET (satu aplikasi Meta untuk semua situs)
- *   sambungan  satu akun Threads per situs: private/oauth/threads/<bisnis>.json (izin threads_basic + threads_content_publish)
+ *   sambungan  private/oauth/threads/<bisnis>.json (izin threads_basic + threads_content_publish); lihat sambungan() di kunci.js
  *   token      pendek (1 jam) langsung ditukar menjadi panjang (60 hari), lalu diperbarui otomatis 10 hari sebelum habis
  *   pencabutan Meta memanggil /oauth/threads/uninstall atau /oauth/threads/hapus: signed_request diperiksa, token akun itu dihapus
  */
-import { aplikasi, bacaToken, tulisToken, baca, tulis, jalurToken, Galat, susun, tidur } from './kunci.js';
+import { aplikasi, bacaToken, tulisToken, sambungan, baca, tulis, jalurToken, Galat, susun, tidur } from './kunci.js';
 import { jawaban as jwb, periksaSigned, tungguSiap } from './meta.js';
 
 const GRAPH = 'https://graph.threads.com';
@@ -14,11 +14,11 @@ export const PERBARUI_SEBELUM_MS = 10 * 86_400_000;
 const jawaban = (r, tahap, pasti) => jwb('Threads', r, tahap, pasti);
 
 export async function keadaan(env, b) {
-  const [tok, app] = [await bacaToken(env, 'threads', b), await aplikasi(env, 'threads', b)];
-  return { aplikasi: Boolean(app.id && app.secret), tersambung: Boolean(tok?.access_token), expires_at: tok?.expires_at ?? null, perbarui: tok?.jenis === 'panjang', akun: tok?.akun ?? '' };
+  const [tok, app] = [await sambungan(env, 'threads', b), await aplikasi(env, 'threads', b)];
+  return { dari: tok?.dari ?? '', aplikasi: Boolean(app.id && app.secret), tersambung: Boolean(tok?.access_token), expires_at: tok?.expires_at ?? null, perbarui: tok?.jenis === 'panjang', akun: tok?.akun ?? '' };
 }
 export async function masalah(env, b, _kc, now = Date.now()) {
-  const [tok, app] = [await bacaToken(env, 'threads', b), await aplikasi(env, 'threads', b)];
+  const [tok, app] = [await sambungan(env, 'threads', b), await aplikasi(env, 'threads', b)];
   if (!app.id || !app.secret) return 'Secret THREADS_APP_ID dan THREADS_APP_SECRET belum ada.';
   if (!tok?.access_token) return 'Tekan Sambungkan Threads.';
   if (tok.expires_at && tok.expires_at <= now) return 'Sambungan Threads sudah habis — sambungkan lagi.';
@@ -51,7 +51,7 @@ export const susunTeks = (item) => susun(item, 500, 1);
 
 /** Kirim satu konten: buat wadah, tunggu sampai siap, terbitkan. */
 export async function kirim(env, b, _kc, item, f = fetch, tunggu = tidur) {
-  const { access_token } = await bacaToken(env, 'threads', b);
+  const { access_token } = await sambungan(env, 'threads', b);
   const gambar = /^https:\/\//.test(item.gambar || '');
   const isi = new URLSearchParams({ media_type: gambar ? 'IMAGE' : 'TEXT', text: susunTeks(item), access_token, ...(gambar ? { image_url: item.gambar, ...(item.alt ? { alt_text: String(item.alt).slice(0, 1000) } : {}) } : {}) });
   const wadah = await jawaban(await f(`${GRAPH}/v1.0/me/threads`, { method: 'POST', body: isi }), 'wadah');

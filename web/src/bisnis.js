@@ -12,7 +12,9 @@
  *
  *   kode    akhiran nama secret GitHub milik situs itu, mis. PINTEREST_APP_ID_RUBIY (kunci.js)
  *   nyala   autopost menyala sejak awal (perintah pemilik 28 Des 2026); bisa dimatikan di portal
- *   ig, fb  akun Instagram bawaan · ID Halaman Facebook bawaan · papan: nama papan Pinterest yang dibuat bila belum ada
+ *   ig, fb  akun Instagram bawaan · ID Halaman Facebook wajib · papan: nama papan Pinterest yang dibuat bila belum ada
+ *           (pemilik: „g usah pilih akun di Facebook, kirim aja sesuai promosinya tentang apa … yg wajib di face media.bahari ya,
+ *           sisanya di random aja di sesuaikan apa yg sedang di posting“ → akun lain dipilih sendiri oleh adaptornya)
  *   umpan   situs berita: isinya langsung dari umpan situs itu (JSON Feed); setiap berita diposting sekali, tidak diulang
  *
  * Kunci tidak pernah ditulis di sini; kunci ada di secret repository aisign dan R2 privat (`private/…`).
@@ -34,12 +36,15 @@ export const PLATFORM = {
 /** Jam tayang promosi (WIB): 07.00–17.00 UTC, pagi sampai sore di Eropa dan pagi di Amerika. */
 const JAM = { mulai: '14:00', selesai: '23:50' };
 
+/** Akun Ayrshare untuk promosi. Kuotanya satu untuk semua situs; situs yang paling lama tidak memposting didahulukan. */
+const AYRSHARE = ['bluesky', 'threads', 'pinterest', 'linkedin', 'facebook'];
+
 /** kanal: { id, platform, akun (nama tampilan, bukan kunci), nyala?, jatah?, mulai?, selesai?, tujuan? (Ayrshare), catatan? } */
 export const BISNIS = [
   { id: 'axto-io', kode: 'AXTO_IO', nama: 'AXTO Museum (NFT)', repo: 'axto', situs: ['axto.io', 'axto.my.id'], ringkas: 'Museum karya digital orisinal 1/1 di jaringan Base.', nyala: true, ig: '@flagship_2026', papan: 'AXTO Museum',
     kanal: [
       { id: 'instagram', platform: 'instagram', akun: 'Instagram', nyala: true, jatah: 3, ...JAM },
-      { id: 'ayrshare', platform: 'ayrshare', akun: 'Ayrshare', nyala: true, jatah: 1, ...JAM, tujuan: ['bluesky', 'threads', 'pinterest', 'linkedin'] },
+      { id: 'ayrshare', platform: 'ayrshare', akun: 'Ayrshare', nyala: true, jatah: 2, ...JAM, tujuan: AYRSHARE },
       { id: 'threads', platform: 'threads', akun: 'Threads', nyala: true, jatah: 3, ...JAM },
       { id: 'facebook', platform: 'facebook', akun: 'Halaman Facebook', nyala: true, jatah: 2, ...JAM },
       { id: 'pinterest', platform: 'pinterest', akun: 'Pinterest', nyala: true, jatah: 6, ...JAM },
@@ -48,33 +53,41 @@ export const BISNIS = [
       { id: 'x-flagship_2026', platform: 'x', akun: '@Flagship_2026' },
       { id: 'telegram-nft', platform: 'telegram', akun: 'channel NFT (@huwaalghoniy_bot)' },
     ] },
-  { id: 'rubiy', kode: 'RUBIY', nama: 'Rubiy', repo: 'Rubiy', situs: ['rubiy.de'], ringkas: 'Galeri seni cetak kanvas, poster dan hadiah; dikirim ke seluruh Uni Eropa.', nyala: true, papan: 'Rubiy · Art for your walls',
+  { id: 'rubiy', kode: 'RUBIY', nama: 'Rubiy', repo: 'Rubiy', situs: ['rubiy.de'], ringkas: 'Galeri seni cetak kanvas, poster dan hadiah; dikirim ke seluruh Uni Eropa.', nyala: true, ig: '@flagship_2026', papan: 'Rubiy · Art for your walls',
     kanal: [
+      { id: 'ayrshare', platform: 'ayrshare', akun: 'Ayrshare', nyala: true, jatah: 2, ...JAM, tujuan: AYRSHARE },
       { id: 'pinterest', platform: 'pinterest', akun: 'Pinterest', nyala: true, jatah: 6, ...JAM },
       { id: 'instagram', platform: 'instagram', akun: 'Instagram', nyala: true, jatah: 2, ...JAM },
       { id: 'facebook', platform: 'facebook', akun: 'Halaman Facebook', nyala: true, jatah: 2, ...JAM },
       { id: 'threads', platform: 'threads', akun: 'Threads', nyala: true, jatah: 2, ...JAM },
     ] },
-  { id: 'luaja', kode: 'LUAJA', nama: 'luaja.com', repo: 'luaja.com', situs: ['luaja.com'], ringkas: 'Kursus bahasa: Jerman, Inggris, Jepang, TOEFL, IELTS.', nyala: true, papan: 'LUAJA · Learn languages',
+  { id: 'luaja', kode: 'LUAJA', nama: 'luaja.com', repo: 'luaja.com', situs: ['luaja.com'], ringkas: 'Kursus bahasa: Jerman, Inggris, Jepang, TOEFL, IELTS.', nyala: true, ig: '@jurnalseru2an', papan: 'LUAJA · Learn languages',
     kanal: [
+      { id: 'ayrshare', platform: 'ayrshare', akun: 'Ayrshare', nyala: true, jatah: 2, ...JAM, tujuan: AYRSHARE },
       { id: 'pinterest', platform: 'pinterest', akun: 'Pinterest', nyala: true, jatah: 4, ...JAM },
       { id: 'instagram', platform: 'instagram', akun: 'Instagram', nyala: true, jatah: 1, ...JAM },
       { id: 'facebook', platform: 'facebook', akun: 'Halaman Facebook', nyala: true, jatah: 1, ...JAM },
       { id: 'threads', platform: 'threads', akun: 'Threads', nyala: true, jatah: 1, ...JAM },
     ] },
-  { id: 'axto-dev', kode: 'AXTO', nama: 'AXTO — ruang kerja AI', repo: 'axtodev', situs: ['axto.dev'], ringkas: 'Langganan ruang kerja AI: Legal AI, Prompt Library, Clipper, Vault, Compliance, Security Analyst.', nyala: true, papan: 'AXTO · AI workspace',
+  { id: 'axto-dev', kode: 'AXTO', nama: 'AXTO — ruang kerja AI', repo: 'axtodev', situs: ['axto.dev'], ringkas: 'Langganan ruang kerja AI: Legal AI, Prompt Library, Clipper, Vault, Compliance, Security Analyst.', nyala: true, ig: '@flagship_2026', papan: 'AXTO · AI workspace',
     kanal: [
+      { id: 'ayrshare', platform: 'ayrshare', akun: 'Ayrshare', nyala: true, jatah: 2, ...JAM, tujuan: AYRSHARE.filter((p) => p !== 'facebook') },
+      { id: 'threads', platform: 'threads', akun: 'Threads', nyala: true, jatah: 1, ...JAM },
+      { id: 'pinterest', platform: 'pinterest', akun: 'Pinterest', nyala: true, jatah: 2, ...JAM },
       { id: 'linkedin', platform: 'linkedin', akun: 'LinkedIn', nyala: true, jatah: 1, ...JAM },
       { id: 'facebook', platform: 'facebook', akun: 'Halaman Facebook', nyala: true, jatah: 1, ...JAM },
     ] },
-  { id: 'xaa', kode: 'XAA', nama: 'xaa.es — studio web & aplikasi', repo: 'xaa', situs: ['xaa.es'], ringkas: 'Jasa pembuatan situs, toko online, SaaS dan platform.', nyala: true, papan: 'XAA · Web development studio',
+  { id: 'xaa', kode: 'XAA', nama: 'xaa.es — studio web & aplikasi', repo: 'xaa', situs: ['xaa.es'], ringkas: 'Jasa pembuatan situs, toko online, SaaS dan platform.', nyala: true, ig: '@flagship_2026', papan: 'XAA · Web development studio',
     kanal: [
+      { id: 'ayrshare', platform: 'ayrshare', akun: 'Ayrshare', nyala: true, jatah: 2, ...JAM, tujuan: AYRSHARE.filter((p) => p !== 'facebook') },
+      { id: 'threads', platform: 'threads', akun: 'Threads', nyala: true, jatah: 1, ...JAM },
+      { id: 'pinterest', platform: 'pinterest', akun: 'Pinterest', nyala: true, jatah: 2, ...JAM },
       { id: 'linkedin', platform: 'linkedin', akun: 'LinkedIn', nyala: true, jatah: 1, ...JAM },
       { id: 'facebook', platform: 'facebook', akun: 'Halaman Facebook', nyala: true, jatah: 1, ...JAM },
     ] },
   { id: 'mediabahari', kode: 'MEDIABAHARI', nama: 'Media Bahari', repo: 'axtodev', situs: ['mediabahari.id'], ringkas: 'Portal berita Indonesia: 11 kanal berita, terbit setiap hari.', nyala: true, papan: 'Media Bahari',
     // pemilik, 28 Des 2026: „Bisa ga buat mediabahari.id autopost ke <Halaman Media Bahari> Setiap beritanya“
-    umpan: 'https://mediabahari.id/feed.json', fb: '1515930731606160',
+    umpan: 'https://mediabahari.id/feed.json', fb: '1515930731606160', ig: '@jurnalseru2an',
     kanal: [
       { id: 'facebook', platform: 'facebook', akun: 'Halaman Media Bahari', nyala: true, jatah: 48, mulai: '00:00', selesai: '23:59' },
       { id: 'instagram', platform: 'instagram', akun: 'Instagram', nyala: true, jatah: 8, mulai: '06:00', selesai: '22:00' },

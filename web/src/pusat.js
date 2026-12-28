@@ -21,6 +21,7 @@ import * as Threads from './threads.js';
 import * as Instagram from './instagram.js';
 import * as Facebook from './facebook.js';
 import * as Ayrshare from './ayrshare.js';
+import * as Buffer from './buffer.js';
 
 export const WIB_MS = 7 * 3_600_000;
 const HARI = 86_400_000;
@@ -31,6 +32,20 @@ const PER_PUTARAN = 2;
 export const ADAPTOR = { linkedin: LinkedIn, pinterest: Pinterest, threads: Threads, instagram: Instagram, facebook: Facebook, ayrshare: Ayrshare };
 /** Sambungan yang satu untuk semua situs (satu token, banyak akun): dirawat sekali per putaran. */
 const BERSAMA = new Set(['instagram', 'facebook', 'ayrshare']);
+
+/** Jalur kirim sebuah kanal: langsung ke platformnya; bila belum bisa, lewat Buffer. `m` = alasan bila keduanya belum bisa. */
+async function jalur(env, b, k, kc, now) {
+  const A = ADAPTOR[k.platform];
+  const m = A ? await A.masalah(env, b, kc, now) : 'Belum dipindah ke aisign.';
+  if (!m || !A || !Buffer.LAYANAN[k.platform]) return { A, kc, m };
+  const lewat = { ...kc, platform: k.platform };
+  return (await Buffer.masalah(env, b, lewat)) ? { A, kc, m } : { A: Buffer, kc: lewat, m: null };
+}
+/** Tujuan Ayrshare tanpa platform yang sudah punya jalur sendiri di situs itu, supaya satu konten tidak tampil dua kali di satu akun. */
+async function untukAyrshare(env, b, cfg, kc, now) {
+  const sendiri = await Promise.all(b.kanal.filter((k) => k.platform !== 'ayrshare' && cfg.kanal[k.id].aktif && ADAPTOR[k.platform]).map(async (k) => ((await jalur(env, b, k, cfg.kanal[k.id], now)).m ? '' : k.platform)));
+  return { ...kc, tujuan: kc.tujuan.filter((p) => !sendiri.includes(p)) };
+}
 
 const kunci = (id, sisa) => `aisign/bisnis/${id}/${sisa}`;
 export const hariWib = (ms) => new Date(ms + WIB_MS).toISOString().slice(0, 10);
@@ -112,12 +127,12 @@ const bolehHariIni = (status, now) => {
 };
 
 /** Satu posting: klaim slotnya, kirim, catat hasilnya. Mengembalikan 'terbit' | 'gagal' | 'diambil'. */
-async function posting(env, b, k, kc, item, key, slot, now, f, tunggu) {
+async function posting(env, b, k, { A, kc }, item, key, slot, now, f, tunggu) {
   const at = new Date(now).toISOString();
   const catatan = { bisnis: b.id, kanal: k.id, platform: k.platform, slot, konten: item.id ?? '', judul: String(item.judul || item.teks || '').split('\n')[0].slice(0, 90), status: 'memposting', url: '', galat: '', at };
   if (!(await tulis(env.STORE, key, catatan, { onlyIf: { etagDoesNotMatch: '*' } }))) return { status: 'diambil' };
   try {
-    const r = await ADAPTOR[k.platform].kirim(env, b, kc, item, f, ...(tunggu ? [tunggu] : []));
+    const r = await A.kirim(env, b, kc, item, f, ...(tunggu ? [tunggu] : []));
     const hasil = { ...catatan, status: 'terbit', url: r.url, ...(r.rincian ? { rincian: r.rincian } : {}) };
     await tulis(env.STORE, key, hasil);
     return hasil;
@@ -147,24 +162,25 @@ export async function tick(env0, f = fetch, now = Date.now(), tunggu) {
       const slot = `${hari}_${n}`;
       const lama = jejak?.slot?.[k.id] ?? '';
       if (lama === slot) { out[tanda] = 'sudah'; continue; }
-      antre.push({ b, k, kc, n, slot, lama });
+      antre.push({ b, k, cfg, kc, n, slot, lama });
     }
   }));
   // kanal yang paling lama tidak memposting didahulukan
   antre.sort((x, y) => (x.lama < y.lama ? -1 : x.lama > y.lama ? 1 : 0));
   let sisa = PER_PUTARAN;
-  for (const { b, k, kc, n, slot } of antre) {
+  for (const { b, k, cfg, kc: kc0, n, slot } of antre) {
     const tanda = `${b.id}/${k.id}`;
     if (!sisa) { out[tanda] = 'putaran_berikutnya'; continue; }
-    if (await ADAPTOR[k.platform].masalah(env, b, kc, now)) { out[tanda] = 'belum_siap'; continue; }
-    if (k.platform === 'ayrshare' && !bolehHariIni(await Ayrshare.keadaan(env, b, kc, now), now)) { out[tanda] = 'kuota_hari_ini'; continue; }
+    const J = await jalur(env, b, k, k.platform === 'ayrshare' ? await untukAyrshare(env, b, cfg, kc0, now) : kc0, now);
+    if (J.m) { out[tanda] = 'belum_siap'; continue; }
+    if (k.platform === 'ayrshare' && !bolehHariIni(await Ayrshare.keadaan(env, b, J.kc, now), now)) { out[tanda] = 'kuota_hari_ini'; continue; }
     const jejak = (await baca(env.STORE, kunci(b.id, 'jejak.json'))) ?? {};
     const konten = await bacaKonten(env, b, f, now);
     const pakai = jejak.pakai?.[k.id] ?? {};
     const item = kontenUntuk(konten, k.platform, pakai, !b.umpan);
     if (!item) { out[tanda] = b.umpan ? 'menunggu_berita' : 'tanpa_konten'; continue; }
     sisa -= 1;
-    const r = await posting(env, b, k, kc, item, kunci(b.id, `riwayat/${hari}/${k.id}_${n}.json`), n, now, f, tunggu);
+    const r = await posting(env, b, k, J, item, kunci(b.id, `riwayat/${hari}/${k.id}_${n}.json`), n, now, f, tunggu);
     const masih = new Set(konten.map((x) => x.id));
     const pakaiBaru = Object.fromEntries(Object.entries({ ...pakai, ...(r.status === 'terbit' ? { [item.id]: hari } : {}) }).filter(([id, h]) => masih.has(id) || h > padat(hariWib(now - 120 * HARI))));
     await tulis(env.STORE, kunci(b.id, 'jejak.json'), { slot: { ...jejak.slot, [k.id]: slot }, pakai: { ...jejak.pakai, [k.id]: pakaiBaru } });
@@ -179,14 +195,14 @@ export async function kirimSekarang(env0, id, kanalId, item0, f = fetch, now = D
   const b = bisnisDari(id), k = kanalDari(b, kanalId);
   if (!b || !k) throw new Error('kanal');
   if (!ADAPTOR[k.platform]) throw new Error('adaptor');
-  const kc = (await bacaCfg(env, b)).kanal[k.id];
-  const m = await ADAPTOR[k.platform].masalah(env, b, kc, now);
-  if (m) return { status: 'belum_siap', galat: m };
+  const cfg = await bacaCfg(env, b);
+  const J = await jalur(env, b, k, k.platform === 'ayrshare' ? await untukAyrshare(env, b, cfg, cfg.kanal[k.id], now) : cfg.kanal[k.id], now);
+  if (J.m) return { status: 'belum_siap', galat: J.m };
   const jejak = (await baca(env.STORE, kunci(b.id, 'jejak.json'))) ?? {};
   const item = item0 ? rapikanItem(item0) : kontenUntuk(await bacaKonten(env, b, f, now), k.platform, jejak.pakai?.[k.id], !b.umpan);
   if (!item) return { status: 'belum_siap', galat: 'Belum ada konten untuk kanal ini.' };
   const hari = padat(hariWib(now));
-  const r = await posting(env, b, k, kc, item, kunci(id, `riwayat/${hari}/${k.id}_uji${now}.json`), 'uji', now, f, tunggu);
+  const r = await posting(env, b, k, J, item, kunci(id, `riwayat/${hari}/${k.id}_uji${now}.json`), 'uji', now, f, tunggu);
   if (r.status === 'terbit' && item.id) await tulis(env.STORE, kunci(id, 'jejak.json'), { ...jejak, pakai: { ...jejak.pakai, [k.id]: { ...(jejak.pakai?.[k.id] ?? {}), [item.id]: hari } } });
   return r;
 }
@@ -203,7 +219,7 @@ export function rapikanItem(v) {
 export async function rawat(env0, f = fetch, now = Date.now()) {
   const env = await siapkan(env0);
   const out = {};
-  for (const p of BERSAMA) out[p] = await ADAPTOR[p].rawatToken(env, null, f, now).catch((e) => String(e?.message || e).slice(0, 120));
+  for (const [p, A] of [...[...BERSAMA].map((x) => [x, ADAPTOR[x]]), ['buffer', Buffer]]) out[p] = await A.rawatToken(env, null, f, now).catch((e) => String(e?.message || e).slice(0, 120));
   for (const b of BISNIS) {
     for (const p of new Set(b.kanal.map((k) => k.platform))) {
       if (!ADAPTOR[p] || BERSAMA.has(p)) continue;
@@ -231,14 +247,15 @@ export async function ringkasan(env0, now = Date.now(), f = fetch) {
       const kc = cfg.kanal[k.id];
       const dasarKanal = { id: k.id, platform: k.platform, nama: PLATFORM[k.platform].nama, akunNama: k.akun, catatan: k.catatan ?? '', adaptor: Boolean(A), ...kc, maks: PLATFORM[k.platform].maks, secret: namaSecret(k.platform, b) };
       if (!A) return { ...dasarKanal, sambungan: null, masalah: 'Belum dipindah ke aisign.', berikutnya: '' };
-      const [s, m] = await Promise.all([A.keadaan(env, b, kc, now), A.masalah(env, b, kc, now)]);
+      const J = await jalur(env, b, k, k.platform === 'ayrshare' ? await untukAyrshare(env, b, cfg, kc, now) : kc, now);
+      const s = await J.A.keadaan(env, b, J.kc, now);
       const item = kontenUntuk(b.umpan ? [...konten].reverse() : konten, k.platform, {});
-      return { ...dasarKanal, sambungan: s, masalah: m ?? '', berikutnya: item ? String(item.judul || item.teks).split('\n')[0].slice(0, 90) : '' };
+      return { ...dasarKanal, sambungan: s, masalah: J.m ?? '', berikutnya: item ? String(item.judul || item.teks).split('\n')[0].slice(0, 90) : '' };
     }));
     return { ...dasar, aktif: cfg.aktif, konten: konten.length, hariIni: kunciRiwayat.filter((x) => x.slice(awalan.length, awalan.length + 8) === hari).length, kanal, riwayat };
   }));
   const ayr = await Ayrshare.keadaan(env, null, { tujuan: Ayrshare.TUJUAN }, now);
-  return { platform: PLATFORM, ayrshare: { aplikasi: ayr.aplikasi, tujuan: ayr.tujuan, kuota: ayr.kuota }, bisnis };
+  return { platform: PLATFORM, ayrshare: { aplikasi: ayr.aplikasi, tujuan: ayr.tujuan, kuota: ayr.kuota }, buffer: await Buffer.daftar(env), bisnis };
 }
 
 /** Apakah kanal LinkedIn situs itu memposting atas nama halaman (izin organisasi diminta saat menyambung). */

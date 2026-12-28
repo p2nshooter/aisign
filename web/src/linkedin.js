@@ -7,7 +7,7 @@
  *              anggota (w_member_social)
  *   token      diperbarui 7 hari sebelum habis bila LinkedIn memberi refresh token; bila tidak, portal memperingatkan
  */
-import { aplikasi, bacaToken, tulisToken } from './kunci.js';
+import { aplikasi, bacaToken, tulisToken, sambungan } from './kunci.js';
 
 export const PERBARUI_SEBELUM_MS = 7 * 86_400_000;
 export const VERSI = '202607';
@@ -65,14 +65,14 @@ export async function lengkapi(_env, _b, tok, f = fetch) {
 
 /** Keadaan sambungan untuk portal (tanpa token atau secret). */
 export async function keadaan(env, b) {
-  const [tok, app] = [await bacaToken(env, 'linkedin', b), await aplikasi(env, 'linkedin', b)];
-  return { aplikasi: Boolean(app.id && app.secret), tersambung: Boolean(tok?.access_token), expires_at: tok?.expires_at ?? null, perbarui: Boolean(tok?.refresh_token), akun: tok?.akun ?? '' };
+  const [tok, app] = [await sambungan(env, 'linkedin', b), await aplikasi(env, 'linkedin', b)];
+  return { dari: tok?.dari ?? '', aplikasi: Boolean(app.id && app.secret), tersambung: Boolean(tok?.access_token), expires_at: tok?.expires_at ?? null, perbarui: Boolean(tok?.refresh_token), akun: tok?.akun ?? '' };
 }
 
 /** Mengapa kanal LinkedIn belum bisa memposting (null = bisa). */
 export async function masalah(env, b, kc, now = Date.now()) {
-  const [tok, app] = [await bacaToken(env, 'linkedin', b), await aplikasi(env, 'linkedin', b)];
-  if (!app.id || !app.secret) return 'ID dan secret aplikasi LinkedIn belum ada.';
+  const [tok, app] = [await sambungan(env, 'linkedin', b), await aplikasi(env, 'linkedin', b)];
+  if (!tok?.access_token && !(app.id && app.secret)) return 'ID dan secret aplikasi LinkedIn belum ada.';
   if (!tok?.access_token) return 'Tekan Sambungkan LinkedIn.';
   if (tok.expires_at && tok.expires_at <= now) return 'Sambungan LinkedIn sudah habis — sambungkan lagi.';
   if (!kc?.org && !tok.sub) return 'Sambungkan LinkedIn lagi agar profil penulisnya tercatat.';
@@ -81,7 +81,7 @@ export async function masalah(env, b, kc, now = Date.now()) {
 
 /** Kirim satu konten ke LinkedIn. `item` = { teks, tautan, tagar[], gambar (https), alt }. */
 export async function kirim(env, b, kc, item, f = fetch) {
-  const tok = await bacaToken(env, 'linkedin', b);
+  const tok = await sambungan(env, 'linkedin', b);
   const penulis = kc?.org ? `urn:li:organization:${String(kc.org).replace(/\D/g, '')}` : `urn:li:person:${tok.sub}`;
   let gambar = '';
   if (item.gambar && /^https:\/\//.test(item.gambar)) {

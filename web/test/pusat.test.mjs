@@ -42,6 +42,7 @@ function linkedin() {
 /** xaa.es punya aplikasi LinkedIn sendiri lewat secret GitHub. */
 const XAA = { LINKEDIN_CLIENT_ID_XAA: 'cid2', LINKEDIN_SECRET_ID_XAA: 'rahasia2' };
 const mati = (S, kecuali = []) => Promise.all(BISNIS.filter((b) => !kecuali.includes(b.id)).map((b) => Pusat.simpanCfg({ STORE: S }, b.id, { aktif: false })));
+const hanya = (id, ...nyala) => Object.fromEntries(bisnisDari(id).kanal.map((k) => [k.id, { aktif: nyala.includes(k.id) }]));
 const JAM = (hhmm) => Date.parse(`2026-12-29T${hhmm}:00+07:00`);
 
 test('daftar bisnis: id unik, kanal unik per bisnis, setiap kanal punya platform yang dikenal', () => {
@@ -83,7 +84,7 @@ test('pengaturan tiap bisnis tersimpan terpisah', async () => {
 
 test('menyala tanpa konten → tidak memposting; kanal tanpa adaptor → dilewati', async () => {
   const S = r2(); linkedinSiap(S); await mati(S);
-  await Pusat.simpanCfg({ STORE: S }, 'axto-dev', { aktif: true, kanal: { linkedin: { aktif: true }, facebook: { aktif: false } } });
+  await Pusat.simpanCfg({ STORE: S }, 'axto-dev', { aktif: true, kanal: hanya('axto-dev', 'linkedin') });
   await Pusat.simpanCfg({ STORE: S }, 'axto-io', { aktif: true, kanal: Object.fromEntries(bisnisDari('axto-io').kanal.map((k) => [k.id, { aktif: k.id === 'x-axtodigital' }])) });
   const L = linkedin();
   assert.deepEqual(await Pusat.tick({ STORE: S }, L.f, JAM('15:00')), { 'axto-dev/linkedin': 'tanpa_konten', 'axto-io/x-axtodigital': 'adaptor_belum' });
@@ -93,7 +94,7 @@ test('menyala tanpa konten → tidak memposting; kanal tanpa adaptor → dilewat
 test('slot: jatah dibagi rata di jam mulai–selesai; satu slot sekali terbit; konten tidak diulang; hanya untuk situsnya sendiri', async () => {
   const S = r2(); linkedinSiap(S); await mati(S);
   const env = { STORE: S, ...XAA };
-  await Pusat.simpanCfg(env, 'xaa', { aktif: true, kanal: { facebook: { aktif: false }, linkedin: { aktif: true, jatah: 2, mulai: '08:00', selesai: '20:00' } } });
+  await Pusat.simpanCfg(env, 'xaa', { aktif: true, kanal: { ...hanya('xaa', 'linkedin'), linkedin: { aktif: true, jatah: 2, mulai: '08:00', selesai: '20:00' } } });
   set(S, 'aisign/bisnis/xaa/konten.json', [{ id: 'k1', teks: 'Halo dari xaa', tautan: 'https://xaa.es', tagar: ['Web'] }, { id: 'k2', teks: 'Dua' }]);
   set(S, 'aisign/bisnis/axto-dev/konten.json', [{ id: 'lain', teks: 'Bukan xaa' }]);
   const L = linkedin();
@@ -224,7 +225,7 @@ test('router: API pusat butuh sesi', async () => {
 test('deploy.yml memasang setiap secret yang namanya ditampilkan portal', () => {
   const yml = readFileSync(new URL('../../.github/workflows/deploy.yml', import.meta.url), 'utf8');
   const nama = new Set(BISNIS.flatMap((b) => b.kanal.flatMap((k) => namaSecret(k.platform, b))));
-  for (const n of [...nama, 'AYRSHARE_API_KEY', 'INSTAGRAM_ACCESS_TOKEN']) {
+  for (const n of [...nama, 'AYRSHARE_API_KEY', 'INSTAGRAM_ACCESS_TOKEN', 'BUFFER_API_KEY']) {
     assert.ok(yml.includes(`${n}: \${{ secrets.${n} }}`), `${n} belum ada di env`);
     assert.match(yml, new RegExp(`NAMA="[^"]*\\b${n}\\b[^"]*"`), `${n} belum ada di NAMA`);
   }

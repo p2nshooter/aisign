@@ -7,11 +7,11 @@
  *                 verifikasi dua langkah) — dicoba cron paling sering 30 menit sekali sampai berhasil;
  *              2. tombol Sambungkan (alamat kembali terdaftar: https://xaa.es/pinterest/callback → diteruskan ke sini).
  *   token      30 hari; diperbarui otomatis 10 hari sebelum habis
- *   papan      ID papan dari pengaturan kanal; bila kosong papan pertama akun, bila belum ada papan dibuat satu dengan nama situsnya
+ *   papan      ID papan dari pengaturan kanal; bila kosong papan bernama `papan` di bisnis.js, dan bila belum ada papan itu dibuat
  *
  * Selama aplikasi Pinterest masih „Trial access“, pin yang dibuat lewat API hanya terlihat oleh pemiliknya sendiri (aturan Pinterest).
  */
-import { aplikasi, bacaToken, tulisToken, baca, tulis, Galat } from './kunci.js';
+import { aplikasi, bacaToken, tulisToken, sambungan, baca, tulis, Galat } from './kunci.js';
 
 const API = 'https://api.pinterest.com/v5';
 export const IZIN = 'boards:read,boards:write,pins:read,pins:write,user_accounts:read';
@@ -34,13 +34,13 @@ export async function lengkapi(_env, _b, tok, f = fetch) {
 }
 
 export async function keadaan(env, b) {
-  const [tok, app, coba] = [await bacaToken(env, 'pinterest', b), await aplikasi(env, 'pinterest', b), await baca(env.STORE, jalurCoba(b))];
+  const [tok, app, coba] = [await sambungan(env, 'pinterest', b), await aplikasi(env, 'pinterest', b), await baca(env.STORE, jalurCoba(b))];
   const tersambung = Boolean(tok?.access_token);
-  return { aplikasi: Boolean(app.id && app.secret), tersambung, expires_at: tok?.expires_at ?? null, perbarui: tersambung && (tok.jenis === 'client' || Boolean(tok.refresh_token)), akun: tok?.akun ?? '', pilihan: tok?.pilihan ?? [], catatan: tersambung ? '' : (coba?.pesan ?? '') };
+  return { aplikasi: Boolean(app.id && app.secret), tersambung, expires_at: tok?.expires_at ?? null, perbarui: tersambung && (tok.jenis === 'client' || Boolean(tok.refresh_token)), akun: tok?.akun ?? '', pilihan: tok?.pilihan ?? [], dari: tok?.dari ?? '', catatan: tersambung ? '' : (coba?.pesan ?? '') };
 }
 export async function masalah(env, b, _kc, now = Date.now()) {
-  const [tok, app] = [await bacaToken(env, 'pinterest', b), await aplikasi(env, 'pinterest', b)];
-  if (!app.id || !app.secret) return 'ID dan secret aplikasi Pinterest belum ada.';
+  const [tok, app] = [await sambungan(env, 'pinterest', b), await aplikasi(env, 'pinterest', b)];
+  if (!tok?.access_token && !(app.id && app.secret)) return 'ID dan secret aplikasi Pinterest belum ada.';
   if (!tok?.access_token) return (await baca(env.STORE, jalurCoba(b)))?.pesan || 'Belum tersambung.';
   if (tok.expires_at && tok.expires_at <= now) return 'Sambungan Pinterest sudah habis — sambungkan lagi.';
   return null;
@@ -90,12 +90,14 @@ export function susunPin({ teks = '', tagar = [], alt = '', judul = '' }) {
 /** Kirim satu konten sebagai pin gambar. */
 export async function kirim(env, b, kc, item, f = fetch) {
   if (!/^https:\/\//.test(item.gambar || '')) throw new Galat('Pin membutuhkan gambar.');
-  const { access_token } = await bacaToken(env, 'pinterest', b);
+  const { access_token } = await sambungan(env, 'pinterest', b);
   const headers = { authorization: `Bearer ${access_token}`, 'content-type': 'application/json' };
   let papan = String(kc?.org || '');
   if (!papan) {
-    const l = await jawaban(await f(`${API}/boards?page_size=25`, { headers }), 'papan');
-    papan = l.items?.[0]?.id ?? (await jawaban(await f(`${API}/boards`, { method: 'POST', headers, body: JSON.stringify({ name: String(b.papan || b.nama).slice(0, 50) }) }), 'papan baru')).id;
+    const nama = String(b.papan || b.nama).slice(0, 50);
+    const l = await jawaban(await f(`${API}/boards?page_size=100`, { headers }), 'papan');
+    papan = l.items?.find((x) => String(x.name).trim().toLowerCase() === nama.toLowerCase())?.id
+      ?? (await jawaban(await f(`${API}/boards`, { method: 'POST', headers, body: JSON.stringify({ name: nama }) }), 'papan baru')).id;
   }
   let r;
   try {
