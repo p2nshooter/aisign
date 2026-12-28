@@ -1,0 +1,28 @@
+name: Cek portal (baca saja)
+
+# Pemilik, 28 Des 2026: portal macet di „Memuat…“. Menjalankan ringkasan portal terhadap R2 asli tanpa menulis apa pun;
+# hanya galat dan jumlah yang dicetak (repository publik).
+on:
+  push:
+    branches: [main]
+    paths: ['ops/cek-portal.mjs', '.github/workflows/cek-portal.yml']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  cek:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cek ringkasan portal
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
+          CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
+        run: node ops/cek-portal.mjs
