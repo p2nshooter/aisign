@@ -1,0 +1,39 @@
+name: Penjaga mesin
+
+# Pemilik, 28 Des 2026: „full otomatis tanpa pengendali … pastikan tidak pernah mati, jgn sampe hanya jalan selama 7 hari“.
+# Tiap 6 jam mesin yang gagal atau dilewati jadwal GitHub dijalankan lagi (berkas=batas jam sejak jalan terakhir yang
+# berhasil). Yang hanya bisa dikerjakan pemilik ditulis di satu Issue. Isi: .github/penjaga.mjs. Gratis, tanpa layanan lain.
+on:
+  schedule:
+    - cron: '52 3,9,15,21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write # laporan mingguan LAPORAN-MESIN.md
+  actions: write # menjalankan lagi mesin
+  issues: write # satu Issue bila pemilik dibutuhkan
+
+concurrency:
+  group: penjaga
+  cancel-in-progress: false
+
+jobs:
+  jaga:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - name: Jaga mesin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CABANG: ${{ github.event.repository.default_branch }}
+          MESIN: film.yml=10
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          COLAB_CLIENT_ID: ${{ secrets.COLAB_CLIENT_ID }}
+          COLAB_CLIENT_SECRET: ${{ secrets.COLAB_CLIENT_SECRET }}
+          COLAB_REFRESH_TOKEN: ${{ secrets.COLAB_REFRESH_TOKEN }}
+        run: node .github/penjaga.mjs

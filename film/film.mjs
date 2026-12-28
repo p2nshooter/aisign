@@ -12,7 +12,7 @@
 // • The channel is confirmed before any upload; the privacy status is read back after every upload. quotaExceeded or
 //   uploadLimitExceeded stops the queue until the next day.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -534,32 +534,58 @@ function camera(cam, frames, endsFull, prevMove) {
   return { expr: `z='${z}':x='${x}':y='${y}'`, move };
 }
 
+// Scripts written ahead by the pusat (pusat/ in ulyah.com): one CPU writes for every channel before the films start, so the
+// GPU only paints and animates. Without a ready script the film writes its own, so it never waits for the pusat.
+async function readyScript(used) {
+  const base = `${process.env.PUSAT_NASKAH || 'https://raw.githubusercontent.com/p2nshooter/ulyah.com/main/pusat/naskah/film'}/${C.key}`;
+  const get = async (f) => { const r = await fetch(`${base}/${f}`, { signal: AbortSignal.timeout(30_000) }); return r.ok ? r.json() : null; };
+  try {
+    for (const id of (await get('antrean.json'))?.naskah || []) {
+      if (used.includes(id) || !/^[\w-]+$/.test(id)) continue;
+      const plan = await get(`${id}.json`);
+      if (plan?.title && Array.isArray(plan.beats) && plan.beats.length >= 8) return { id, plan };
+    }
+  } catch (e) { log(`pusat: ${e.message}`); }
+  return null;
+}
+
 async function longFilm(ch, day, maxUploads, report) {
   const perDay = Number(process.env.EPISODES_PER_DAY || C.episodesPerDay || 2);
   const done = (await r2GetJSON(B, `anim/${day}.json`)) || { n: 0 };
   if (done.n >= perDay) { log(`long film: ${done.n}/${perDay} already made today`); return; }
-  if (!kaggleReady()) { log('long film: KAGGLE_API_TOKEN is not set in this repository; nothing is made'); return; }
+  if (!kaggleReady()) { log('long film: no Google Colab or Kaggle credentials in this repository; nothing is made'); return; }
   if (ch) { const counter = (await r2GetJSON(B, `uploads/${day}.json`)) || { n: 0 }; if (counter.n >= maxUploads) { log('uploads today reached the limit'); return; } }
   const state = (await r2GetJSON(B, 'state.json')) || { n: 0, open: null, ready: [] };
-  const src = await C.source(state.n, { r2GetJSON: (k) => r2GetJSON(B, k) });
+  const siap = await readyScript(state.pusat || []);
+  const src = siap ? { topic: siap.plan.topic, ref: siap.plan.ref ?? null, extra: siap.plan.extra || null } : await C.source(state.n, { r2GetJSON: (k) => r2GetJSON(B, k) });
   if (!src) { log('no new source material left for a film'); return; }
   const themes = C.themes || ['kindness'];
-  const theme = themes[(state.n + Math.floor(Date.parse(day) / 864e5)) % themes.length];
+  const theme = siap?.plan.theme || themes[(state.n + Math.floor(Date.parse(day) / 864e5)) % themes.length];
   const id = `${C.prefix}-${day.replace(/-/g, '')}-${sha(`${Date.now()}${Math.random()}`).slice(0, 6).toUpperCase()}`;
   const minutes = Number(process.env.MINUTES || C.minutes || 10);
   const chapters = Math.max(3, Math.round(minutes)), beats = 5;
   // a series: one story of about an hour told in parts of about 10 minutes, one part a film (owner, 24 Dec 2026)
-  let series = C.seriesParts ? await r2GetJSON(B, 'series.json') : null;
+  let series = C.seriesParts && !siap ? await r2GetJSON(B, 'series.json') : null;
   if (series && series.part >= (series.parts || []).length) series = null;
-  const job = { id, brief: C.longBrief ? C.longBrief(src) : C.animBrief(src), theme: series?.theme || theme, system: C.system, cast: C.cast || [], style: C.animStyle, minutes, chapters, beats,
+  if (series?.topic) src.topic = series.topic;   // every part of a series keeps the topic the series began with
+  const told = (state.titles || []).slice(-40);
+  const job = { id, plan: siap?.plan, brief: siap ? '' : C.longBrief ? C.longBrief(src) : C.animBrief(src), avoid: C.seriesParts && !series ? told : [], theme: series?.theme || theme, system: C.system, cast: C.cast || [], style: C.animStyle, minutes, chapters, beats,
     clips: Number(process.env.CLIPS || C.clips || 12), series, series_parts: C.seriesParts || 0, gpu_minutes: Number(process.env.GPU_MINUTES || 170) };
-  log(`long film: ${id}, theme "${theme}", about ${minutes} minutes (${chapters} chapters x ${beats} beats) goes to a Kaggle GPU session`);
+  log(`long film: ${id}, theme "${theme}", about ${minutes} minutes (${chapters} chapters x ${beats} beats) goes to a free GPU session (Google Colab first)${siap ? ` · script ${siap.id} from the pusat` : ''}`);
   const outDir = await kaggleRun(C.key, [job], TMP, log, 'long_gen.py');
   const d = join(outDir, id);
   let p;
-  try { p = JSON.parse(readFileSync(join(d, 'plan.json'), 'utf8')); } catch { log('long film: no script came back from Kaggle; trying again next run'); return; }
+  try { p = JSON.parse(readFileSync(join(d, 'plan.json'), 'utf8')); } catch { log('long film: no script came back from the GPU session; trying again next run'); return; }
   const beatsOk = p.beats.map((b, i) => ({ ...b, i })).filter((b) => { try { readFileSync(join(d, `b${b.i}.png`)); return true; } catch { return false; } });
   if (beatsOk.length < 8) { log(`long film: only ${beatsOk.length} pictures came back; trying again next run`); return; }
+  // four frames of every moving clip on one sheet in the run artifact: a clip that went wrong is seen without opening the film
+  const klip = beatsOk.map((x) => join(d, `c${x.i}.mp4`)).filter((f) => existsSync(f)).slice(0, 12);
+  if (klip.length) {
+    try {
+      const baris = klip.map((_, i) => `[${i}:v]select='not(mod(n,20))',scale=320:-2,tile=4x1[r${i}]`).join(';');
+      sh('ffmpeg', ['-y', '-v', 'error', ...klip.flatMap((f) => ['-i', f]), '-filter_complex', `${baris};${klip.map((_, i) => `[r${i}]`).join('')}${klip.length > 1 ? `vstack=inputs=${klip.length}` : 'null'}`, '-frames:v', '1', join(TMP, `${id}-klip-thumb.jpg`)]);
+    } catch (e) { log(`clip sheet: ${String(e.message).slice(0, 120)}`); }
+  }
   const W = 1920, H = 1080, FPS = 25, K = C.colors, GAP = 0.45;
   const parts = [], cues = [];
   let t = 4; // after the title card
@@ -612,17 +638,18 @@ async function longFilm(ch, day, maxUploads, report) {
   const thumb = join(TMP, `${id}-thumb.jpg`);
   sh('ffmpeg', ['-y', '-v', 'error', '-i', join(d, `b${beatsOk[0].i}.png`), '-vf', `scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,drawbox=y=ih-210:w=iw:h=210:color=black@0.55:t=fill,drawtext=text='${esc(p.title)}':fontcolor=${K.title}:fontsize=60:x=60:y=h-150`, '-frames:v', '1', '-q:v', '3', thumb]);
   const q = check(final, 20);
-  if (!q.ok) { log(`quality: ${q.problems.join('; ')}`); await jobLog(day, id, { title: p.title, status: 'quality_failed', problems: q.problems }); return; }
+  if (siap) state.pusat = [...(state.pusat || []), siap.id].slice(-80);   // used, also when the film is not good enough
+  if (!q.ok) { if (siap) await r2PutJSON(B, 'state.json', state); log(`quality: ${q.problems.join('; ')}`); await jobLog(day, id, { title: p.title, status: 'quality_failed', problems: q.problems }); return; }
   log(`long film: ${p.title}, ${Math.round(q.seconds)} s, theme ${theme}, ${beatsOk.length} pictures, ${beatsOk.filter((b) => b.clip).length} moving clips`);
   await r2PutJSON(B, `films/${id}/plan.json`, { id, long: true, source: src.ref, topic: src.topic, extra: src.extra || null, created: now(), ...p });
   await r2Put(B, `films/${id}/s0.png`, readFileSync(join(d, `b${beatsOk[0].i}.png`)), 'image/png');
   done.n += 1; await r2PutJSON(B, `anim/${day}.json`, done);
-  state.n += 1; await r2PutJSON(B, 'state.json', state);
-  if (p.series && C.seriesParts) {
+  state.n += 1; state.titles = [...told, p.series?.title && !p.series.part ? p.series.title : p.title].slice(-40); await r2PutJSON(B, 'state.json', state);
+  if (p.series && (siap || C.seriesParts)) {
     const sr = p.series, k = sr.part;
     p.title = `${sr.title}, Part ${k + 1}: ${p.title}`.slice(0, 95);
     p.description = `Part ${k + 1} of ${sr.parts.length} of "${sr.title}". ${p.description || ''}`;
-    await r2PutJSON(B, 'series.json', { ...sr, theme: job.theme, part: k + 1, recaps: [...(sr.recaps || []), String(p.recap || p.description || '').slice(0, 400)] });
+    if (!siap) await r2PutJSON(B, 'series.json', { ...sr, topic: src.topic, theme: job.theme, part: k + 1, recaps: [...(sr.recaps || []), String(p.recap || p.description || '').slice(0, 400)] });
     log(`series: ${sr.title}, part ${k + 1} of ${sr.parts.length}`);
   }
   await publishEpisode(day, id, p, src, final, thumb, q, ch, report);

@@ -1,8 +1,9 @@
 name: Film engine
 # Makes original films with THIS repository's free Workers AI allocation (script + pictures), Piper TTS on the runner
 # (voice), ffmpeg on the runner (assembly), and uploads them straight to this repository's own YouTube channel.
-# When the free Workers AI allocation is used up, scripts and pictures come from a private notebook on Kaggle's free GPU
-# (this repository's own KAGGLE_API_TOKEN). No database: R2 bucket aisign-film holds only checkpoints and a small job log. A stopped film continues the next run.
+# Long films (owner, 28 Dec 2026: every film on Google Colab, free, fully automatic): script, pictures and moving clips are
+# made on the free Google Colab GPU of this channel's own Google account (one refresh token for YouTube and Colab), with
+# Kaggle's free GPU as the reserve. No database: R2 bucket aisign-film holds only checkpoints and a small job log. A stopped film continues the next run.
 on:
   schedule:
     - cron: "15 2 * * *"
@@ -25,20 +26,26 @@ on:
       episodes:
         description: "Films allowed today (2 normally; more for a test)"
         default: "2"
+      minutes:
+        description: "Minutes per film (empty = 10; 3 for a quick test)"
+        default: ""
+      clips:
+        description: "Moving clips per film (empty = 12)"
+        default: ""
   push:
     branches: [claude/film-anak, claude/film-kartun]
     paths:
       - "film/**"
       - ".github/workflows/film.yml"
 permissions:
-  contents: read
+  contents: write # the film list (film/DAFTAR-FILM.md) is written back after every run
 concurrency:
   group: film
   cancel-in-progress: false
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 350
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -53,6 +60,10 @@ jobs:
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      COLAB_CLIENT_ID: ${{ secrets.COLAB_CLIENT_ID }}
+      COLAB_CLIENT_SECRET: ${{ secrets.COLAB_CLIENT_SECRET }}
+      COLAB_REFRESH_TOKEN: ${{ secrets.COLAB_REFRESH_TOKEN }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
@@ -61,6 +72,8 @@ jobs:
       PRIVACY: ${{ inputs.privacy || 'public' }}
       YT_DAILY_UPLOADS: "6"
       EPISODES_PER_DAY: ${{ inputs.episodes || '2' }}
+      MINUTES: ${{ inputs.minutes }}
+      CLIPS: ${{ inputs.clips }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -85,8 +98,22 @@ jobs:
           done
       - name: Kaggle client (used only when the free Workers AI allocation is used up)
         run: python3 -m pip install -q "kaggle>=2.2" && echo "kaggle client ready"
+      - name: Google Colab client (official)
+        run: python3 -m pip install -q "google-colab-cli==0.8.1" && echo "colab client ready"
       - name: Make, check and upload
         run: node film/film.mjs
+      - name: Close the Colab runtime if this run was stopped halfway
+        if: always()
+        run: python3 film/colab_run.py close || true
+      - name: Film list of the channel
+        if: always() && github.ref_name == github.event.repository.default_branch
+        run: |
+          node film/daftar.mjs || exit 0
+          git config user.name film-engine && git config user.email film-engine@users.noreply.github.com
+          git add film/DAFTAR-FILM.md && git diff --cached --quiet && exit 0
+          git commit -qm "Daftar film diperbarui [skip ci]"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0; sleep $((i * 5)); done
+          echo "::warning::the film list could not be written back"
       - name: Keep the newest film as a run artifact (3 days)
         if: always()
         uses: actions/upload-artifact@v4
