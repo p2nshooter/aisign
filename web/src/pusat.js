@@ -4,7 +4,7 @@
  *
  * Penyimpanan R2 per bisnis, tidak pernah bercampur:
  *   aisign/bisnis/<id>/cfg.json                    { aktif, kanal: { <kanal>: { aktif, jatah, mulai, selesai, org, tujuan } } }
- *   aisign/bisnis/<id>/konten.json                 [ { id, judul, teks, tautan, tagar[], gambar, alt, platform[] } ] dari ops/promosi.mjs
+ *   aisign/bisnis/<id>/konten.json                 [ { id, judul, teks, pendek, tautan, tagar[], gambar, alt, platform[] } ] dari ops/promosi.mjs
  *                                                  (situs berita: dari `umpan` situsnya sendiri, tanpa berkas)
  *   aisign/bisnis/<id>/jejak.json                  { slot: { <kanal>: 'YYYYMMDD_n' }, pakai: { <kanal>: { <konten>: 'YYYYMMDD' } } }
  *   aisign/bisnis/<id>/riwayat/<YYYYMMDD>/<kanal>_<n>.json   satu catatan per slot posting (dibuat sekali)
@@ -210,7 +210,7 @@ export async function kirimSekarang(env0, id, kanalId, item0, f = fetch, now = D
 export function rapikanItem(v) {
   const s = (x, n) => String(x ?? '').trim().slice(0, n);
   const url = (x) => { try { const u = new URL(s(x, 2000)); return u.protocol === 'https:' ? u.href : ''; } catch { return ''; } };
-  const item = { id: s(v.id, 80), judul: s(v.judul, 100), teks: s(v.teks, 3000), tautan: url(v.tautan), gambar: url(v.gambar), alt: s(v.alt, 500), tagar: (Array.isArray(v.tagar) ? v.tagar : s(v.tagar, 300).split(/[\s,]+/)).map((t) => s(t, 40)).filter(Boolean).slice(0, 10), ...(v.bentuk === 'tautan' ? { bentuk: 'tautan' } : {}) };
+  const item = { id: s(v.id, 80), judul: s(v.judul, 100), teks: s(v.teks, 3000), ...(v.pendek ? { pendek: s(v.pendek, 400) } : {}), tautan: url(v.tautan), gambar: url(v.gambar), alt: s(v.alt, 500), tagar: (Array.isArray(v.tagar) ? v.tagar : s(v.tagar, 300).split(/[\s,]+/)).map((t) => s(t, 40)).filter(Boolean).slice(0, 10), ...(v.bentuk === 'tautan' ? { bentuk: 'tautan' } : {}) };
   if (!item.teks) throw new Error('teks');
   return item;
 }

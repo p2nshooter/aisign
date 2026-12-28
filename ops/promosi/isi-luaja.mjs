@@ -1,0 +1,92 @@
+/**
+ * Isi promosi luaja.com (bahasa Inggris saja — pemilik, 28 Des 2026: „gunakan bahasa Inggris saja“).
+ * Setiap kartu mengajarkan satu hal kecil yang benar, lalu mengarah ke halaman luaja.com yang sesuai. Klaim tentang luaja hanya
+ * yang tertulis di situsnya; pembahasan pelajaran masih berbahasa Indonesia, jadi itu selalu disebut.
+ *
+ *   FRASA  [bahasa, level, ungkapan, bacaan, arti, catatan, contoh, arti contoh]
+ *   BUKU   [bahasa, level, id pustaka, judul, penulis, kalimat pembuka, artinya]
+ *   INFO   { id, judul, teks, baris, tautan }
+ */
+export const FRASA = [
+  ['de', 'A1', 'Schön, dich kennenzulernen.', '', 'Nice to meet you.', 'With someone you address formally, say “Schön, Sie kennenzulernen”.', 'Ich bin Mia. Schön, dich kennenzulernen!', 'I’m Mia. Nice to meet you!'],
+  ['ja', 'N5', 'はじめまして。', 'Hajimemashite.', 'Nice to meet you.', 'Only for the very first meeting. Your name comes right after it.', 'はじめまして。ミアです。', 'Nice to meet you. I’m Mia.'],
+  ['en', 'Intermediate', 'I look forward to hearing from you.', '', 'A polite way to end an e-mail', 'Here “to” is a preposition, so the verb takes -ing: “to hearing”, never “to hear”.', 'We look forward to seeing you on Friday.', ''],
+  ['de', 'A1', 'Ich hätte gern einen Kaffee.', '', 'I’d like a coffee, please.', '“Ich hätte gern” is the polite way to order. Match einen, eine or ein to the noun.', 'Ich hätte gern eine Suppe und ein Wasser.', 'I’d like a soup and a water.'],
+  ['ja', 'N5', 'これはいくらですか。', 'Kore wa ikura desu ka.', 'How much is this?', 'これ is the thing near you, それ the thing near the other person, あれ the thing far from both.', 'すみません、これはいくらですか。', 'Excuse me, how much is this?'],
+  ['en', 'Pre-Intermediate', 'I’m used to getting up early.', '', 'It feels normal to me now', '“I used to get up early” means something else: I did it in the past, but not any more.', 'She’s used to working at night.', ''],
+  ['de', 'A1', 'Es ist halb acht.', '', 'It’s half past seven.', 'Careful: “halb acht” is 7:30, not 8:30. German counts towards the next hour.', 'Der Kurs beginnt um halb acht.', 'The course starts at 7:30.'],
+  ['ja', 'N5', 'いただきます。', 'Itadakimasu.', 'Thank you for this meal.', 'Said before eating. After the meal you say ごちそうさまでした (gochisōsama deshita).', 'では、いただきます。', 'Well then, let’s eat.'],
+  ['en', 'Elementary', 'Could you give me a hand?', '', 'Could you help me?', 'It is always “a hand”. “Lend me a hand” means the same.', 'Could you give me a hand with these boxes?', ''],
+  ['de', 'A2', 'Ich freue mich auf das Wochenende.', '', 'I’m looking forward to the weekend.', '“sich freuen auf” looks ahead. “sich freuen über” is about something you already have.', 'Ich freue mich über das Geschenk.', 'I’m happy about the present.'],
+  ['ja', 'N5', '駅はどこですか。', 'Eki wa doko desu ka.', 'Where is the station?', 'Swap 駅 for any place: トイレはどこですか asks for the toilet.', '駅はあそこです。', 'The station is over there.'],
+  ['en', 'Intermediate', 'It slipped my mind.', '', 'I forgot', 'Softer than “I forgot”, so it suits work and apologies.', 'I meant to call you, but it slipped my mind.', ''],
+  ['de', 'A1', 'Mir ist kalt.', '', 'I’m cold.', 'Not “Ich bin kalt”. Feeling cold or warm takes “mir”: Mir ist kalt, mir ist warm.', 'Mir ist kalt. Kannst du das Fenster zumachen?', 'I’m cold. Can you close the window?'],
+  ['ja', 'N5', 'すみません。', 'Sumimasen.', 'Excuse me. / Sorry.', 'One word for three moments: getting attention, apologising, and thanking someone for their trouble.', 'すみません、お水をください。', 'Excuse me, some water, please.'],
+  ['en', 'Pre-Intermediate', 'I’ve lived here for three years.', '', 'for + a period, since + a starting point', 'For three years, for a week. Since 2023, since Monday.', 'I’ve lived here since 2023.', ''],
+  ['de', 'B1', 'Ich drücke dir die Daumen.', '', 'I’m keeping my fingers crossed for you.', 'Word for word: I press my thumbs for you.', 'Morgen ist die Prüfung? Ich drücke dir die Daumen!', 'The exam is tomorrow? Fingers crossed!'],
+  ['ja', 'N4', '雨が降りそうです。', 'Ame ga furisō desu.', 'It looks like rain.', 'One small change, another meaning: 雨が降るそうです (ame ga furu sō desu) is “I heard it will rain”.', '空が暗いです。雨が降りそうです。', 'The sky is dark. It looks like rain.'],
+  ['en', 'Upper-Intermediate', 'There was a sharp rise in sales.', '', 'IELTS Writing Task 1: describing a chart', 'Turn the noun into a verb for variety: “Sales rose sharply.”', 'Sales rose sharply between 2020 and 2023.', ''],
+  ['de', 'B1', 'Es kommt darauf an.', '', 'It depends.', 'Say what it depends on with “auf”: Es kommt auf das Wetter an.', 'Kommst du mit? – Es kommt darauf an.', 'Are you coming? – It depends.'],
+  ['ja', 'N5', '行ってきます。', 'Itte kimasu.', 'I’m off!', 'Word for word: I’ll go and come back. The person at home answers いってらっしゃい (itterasshai).', '行ってきます。 – いってらっしゃい。', 'I’m off! – Take care!'],
+  ['en', 'Elementary', 'borrow or lend?', '', 'You borrow from someone. You lend to someone.', 'Same pen, two directions.', 'Can I borrow your pen? Can you lend me your pen?', ''],
+  ['de', 'B1', 'Ich verstehe nur Bahnhof.', '', 'It’s all Greek to me.', 'Word for word: I only understand “train station”.', 'Kannst du das noch einmal erklären? Ich verstehe nur Bahnhof.', 'Can you explain that again? It’s all Greek to me.'],
+  ['ja', 'N3', '猿も木から落ちる。', 'Saru mo ki kara ochiru.', 'Even monkeys fall from trees.', 'A proverb for a bad day: even experts make mistakes.', '先生も間違えました。猿も木から落ちる、ですね。', 'Even the teacher got it wrong. Nobody is perfect.'],
+  ['en', 'Pre-Intermediate', 'Would you mind opening the window?', '', 'Could you please open the window?', '“mind” takes -ing. To agree, answer “Not at all”.', 'Would you mind waiting a moment? – Not at all.', ''],
+  ['de', 'A2', 'Kannst du mir helfen?', '', 'Can you help me?', '“helfen” takes the dative: mir, dir, ihm, ihr. Never “mich”.', 'Ich helfe dir gern.', 'I’m happy to help you.'],
+  ['ja', 'N4', '写真を撮ってもいいですか。', 'Shashin o totte mo ii desu ka.', 'May I take a photo?', 'The て-form + もいいですか asks for permission.', 'ここに座ってもいいですか。', 'May I sit here?'],
+  ['en', 'Intermediate', 'affect or effect?', '', 'affect is the verb, effect is the noun', 'The weather affects your mood. The effect can last all day.', 'How did the change affect you?', ''],
+  ['de', 'B1', 'Obwohl es regnet, gehen wir spazieren.', '', 'Although it’s raining, we’re going for a walk.', 'After “obwohl” the verb goes to the end. The main clause then starts with its verb.', 'Obwohl ich müde bin, lerne ich weiter.', 'Although I’m tired, I keep studying.'],
+  ['ja', 'N5', 'もう一度お願いします。', 'Mō ichido onegai shimasu.', 'Once more, please.', 'Too fast? ゆっくりお願いします (yukkuri onegai shimasu) asks for it slowly.', 'すみません、もう一度お願いします。', 'Sorry, once more, please.'],
+  ['en', 'Pre-Intermediate', 'make a mistake, do your homework', '', 'Which verb goes with which noun?', '“make” often creates something: make a plan, make a decision. “do” is for tasks: do the dishes.', 'I made a mistake while doing my homework.', ''],
+  ['de', 'B1', 'der See, die See', '', 'the lake, the sea', 'Same word, two genders, two meanings. Der Bodensee is a lake, die Nordsee is a sea.', 'Wir schwimmen im See. Im Sommer fahren wir an die See.', 'We swim in the lake. In summer we go to the seaside.'],
+  ['ja', 'N4', 'お疲れさまでした。', 'Otsukaresama deshita.', 'Good work today.', 'Colleagues say it to each other at the end of the day or of a task.', '今日もお疲れさまでした。', 'Good work again today.'],
+  ['en', 'Upper-Intermediate', 'in the end or at the end?', '', '“in the end” = finally, “at the end” = at the last point', '“At the end” is usually followed by “of”.', 'At the end of the film it was late. In the end we took a taxi.', ''],
+  ['de', 'A2', 'Könnten Sie das bitte wiederholen?', '', 'Could you repeat that, please?', 'The sentence every beginner needs. With friends: “Kannst du das bitte wiederholen?”', 'Entschuldigung, könnten Sie das bitte wiederholen?', 'Excuse me, could you repeat that, please?'],
+  ['ja', 'N3', '七転び八起き', 'Nana korobi ya oki', 'Fall seven times, get up eight.', 'A proverb for every language learner.', '七転び八起きでがんばります。', 'I’ll keep going, however often I fall.'],
+  ['en', 'Elementary', 'a piece of advice', '', '“advice” has no plural', 'The same goes for information, furniture and luggage.', 'Let me give you a piece of advice.', ''],
+  ['de', 'A1', 'Bis morgen!', '', 'See you tomorrow!', '“bis” works with any time: bis später, bis Montag, bis bald.', 'Tschüss, bis morgen!', 'Bye, see you tomorrow!'],
+  ['ja', 'N4', '日本に行ったことがあります。', 'Nihon ni itta koto ga arimasu.', 'I have been to Japan.', 'た-form + ことがあります is for experiences you have had.', 'すしを食べたことがありますか。', 'Have you ever eaten sushi?'],
+  ['en', 'Intermediate', 'break the ice', '', 'make people feel relaxed when they first meet', 'Works for meetings, parties and first lessons.', 'She told a short story to break the ice.', ''],
+  ['de', 'A2', 'Wo ist die nächste Apotheke?', '', 'Where is the nearest pharmacy?', '“nächste” means both “nearest” and “next”.', 'Die nächste Apotheke ist gleich um die Ecke.', 'The nearest pharmacy is just around the corner.'],
+  ['ja', 'N5', 'りんごを三つください。', 'Ringo o mittsu kudasai.', 'Three apples, please.', '一つ, 二つ, 三つ (hitotsu, futatsu, mittsu) count almost any object when you don’t know the special counter.', 'コーヒーを二つください。', 'Two coffees, please.'],
+  ['en', 'Intermediate', 'We’ve run out of milk.', '', 'There is no milk left', '“run out of” also works with time, money and patience.', 'Hurry up, we’re running out of time.', ''],
+  ['de', 'A2', 'Das macht nichts.', '', 'It doesn’t matter.', 'A friendly answer when someone apologises.', 'Tut mir leid, ich bin zu spät. – Das macht nichts.', 'Sorry I’m late. – It doesn’t matter.'],
+  ['ja', 'N4', '電車が遅れています。', 'Densha ga okurete imasu.', 'The train is running late.', '遅れる is “to be late”. ています shows that it is happening now.', '電車が十分遅れています。', 'The train is ten minutes late.'],
+  ['en', 'Pre-Intermediate', 'fewer or less?', '', 'fewer for things you can count, less for things you can’t', 'Fewer mistakes. Less time.', 'I make fewer mistakes when I have less stress.', ''],
+  ['de', 'B1', 'Je mehr ich lese, desto mehr verstehe ich.', '', 'The more I read, the more I understand.', 'After “je” the verb goes to the end. After “desto” + comparative it comes straight away.', 'Je früher, desto besser.', 'The sooner, the better.'],
+  ['ja', 'N5', 'よろしくお願いします。', 'Yoroshiku onegai shimasu.', 'I’m glad to be working with you.', 'English has no single match. You say it after introducing yourself or when you ask a favour.', '今日からよろしくお願いします。', 'I look forward to working with you from today.'],
+  ['de', 'B1', 'Tomaten auf den Augen haben', '', 'to miss what is right in front of you', 'Word for word: to have tomatoes on your eyes.', 'Da liegt dein Handy! Hast du Tomaten auf den Augen?', 'Your phone is right there! Can’t you see it?'],
+  ['de', 'A2', 'Ich habe meinen Schlüssel vergessen.', '', 'I’ve forgotten my key.', 'In the perfect tense the participle waits until the very end.', 'Hast du deinen Schlüssel dabei?', 'Do you have your key with you?'],
+  ['de', 'A1', 'Guten Appetit!', '', 'Enjoy your meal!', 'The usual reply is “Danke, gleichfalls!”', 'Guten Appetit! – Danke, gleichfalls!', 'Enjoy your meal! – Thanks, you too!'],
+  ['de', 'B2', 'Ich hätte es wissen müssen.', '', 'I should have known.', 'Two infinitives at the end, and no “ge-” anywhere.', 'Du hättest mich anrufen können.', 'You could have called me.'],
+];
+
+export const BUKU = [
+  ['de', 'B2', 'de-pg-22367', 'Die Verwandlung', 'Franz Kafka', 'Als Gregor Samsa eines Morgens aus unruhigen Träumen erwachte, fand er sich in seinem Bett zu einem ungeheueren Ungeziefer verwandelt.', 'When Gregor Samsa woke one morning from uneasy dreams, he found himself transformed in his bed into a monstrous vermin.'],
+  ['ja', 'N1', 'ja-aozora-752', '坊っちゃん', 'Natsume Sōseki', '親譲りの無鉄砲で小供の時から損ばかりしている。', 'With a recklessness I got from my parents, I have done nothing but lose out since I was a child.'],
+  ['en', 'Pre-Intermediate', 'en-pg-55', 'The Wonderful Wizard of Oz', 'L. Frank Baum', 'Dorothy lived in the midst of the great Kansas prairies, with Uncle Henry, who was a farmer, and Aunt Em, who was the farmer’s wife.', ''],
+  ['de', 'A1', 'de-pg-17161', 'Max und Moritz', 'Wilhelm Busch', 'Ach, was muß man oft von bösen Kindern hören oder lesen!', 'Oh, how often we must hear or read about naughty children!'],
+  ['ja', 'N2', 'ja-aozora-1567', '走れメロス', 'Dazai Osamu', 'メロスは激怒した。', 'Melos was furious.'],
+  ['en', 'Proficiency', 'en-pg-1342', 'Pride and Prejudice', 'Jane Austen', 'It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.', ''],
+  ['de', 'B1', 'de-pg-6651', 'Immensee', 'Theodor Storm', 'An einem Spätherbstnachmittage ging ein alter wohlgekleideter Mann langsam die Straße hinab.', 'On a late autumn afternoon an old, well-dressed man walked slowly down the street.'],
+  ['ja', 'N1', 'ja-aozora-773', 'こころ', 'Natsume Sōseki', '私はその人を常に先生と呼んでいた。', 'I always called him Sensei.'],
+  ['en', 'Upper-Intermediate', 'en-pg-215', 'The Call of the Wild', 'Jack London', 'Buck did not read the newspapers, or he would have known that trouble was brewing.', ''],
+  ['de', 'C1', 'de-pg-23313', 'Tonio Kröger', 'Thomas Mann', 'Die Wintersonne stand nur als armer Schein, milchig und matt hinter Wolkenschichten über der engen Stadt.', 'The winter sun was only a poor glow, milky and dull behind layers of cloud above the narrow town.'],
+  ['ja', 'N2', 'ja-aozora-127', '羅生門', 'Akutagawa Ryūnosuke', 'ある日の暮方の事である。', 'It was towards evening one day.'],
+  ['en', 'Beginner', 'en-pg-14304', 'The Tale of Peter Rabbit', 'Beatrix Potter', 'Once upon a time there were four little Rabbits, and their names were Flopsy, Mopsy, Cotton-tail, and Peter.', ''],
+  ['de', 'C2', 'de-pg-2229', 'Faust', 'Johann Wolfgang von Goethe', 'Habe nun, ach! Philosophie, Juristerei und Medizin, und leider auch Theologie durchaus studiert, mit heißem Bemühn.', 'I have now, alas, studied philosophy, law and medicine, and sadly theology too, from end to end, with ardent effort.'],
+  ['ja', 'N3', 'ja-aozora-92', '蜘蛛の糸', 'Akutagawa Ryūnosuke', 'ある日の事でございます。', 'It happened one day.'],
+  ['en', 'Advanced', 'en-pg-46', 'A Christmas Carol', 'Charles Dickens', 'Marley was dead: to begin with. There is no doubt whatever about that.', ''],
+  ['de', 'B2', 'de-pg-35312', 'Aus dem Leben eines Taugenichts', 'Joseph von Eichendorff', 'Das Rad an meines Vaters Mühle brauste und rauschte schon wieder recht lustig.', 'The wheel of my father’s mill was rushing and roaring merrily once again.'],
+  ['en', 'Intermediate', 'en-pg-11', 'Alice’s Adventures in Wonderland', 'Lewis Carroll', 'Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do.', ''],
+];
+
+export const INFO = [
+  { id: 'coba', judul: 'Take one complete lesson, free', teks: 'Every path on LUAJA opens with a full lesson you can take without signing up: ten steps with audio, practice and a quiz.', baris: ['German A1, lesson 1', 'English Beginner, lesson 1', 'Japanese N5, lesson 1'], tautan: 'coba', tagar: ['LearnLanguages', 'LearnGerman', 'LearnJapanese'] },
+  { id: 'jlpt-n5', judul: 'Sit a full JLPT N5 before the real one', teks: 'Same number of questions, same sections, same time limits as the official exam. At the end you see your score, whether you passed, and why each answer is right.', baris: ['67 questions in 90 minutes', 'Vocabulary, grammar and reading', 'Listening'], tautan: 'simulasi/jlpt-n5', tagar: ['JLPT', 'JLPTN5', 'LearnJapanese'] },
+  { id: 'goethe-a1', judul: 'Practise the whole Goethe A1 exam', teks: 'A mock exam with the four parts and the time limits of the official Goethe-Zertifikat A1, scored on the same scale.', baris: ['Hören, 20 minutes', 'Lesen, 25 minutes', 'Schreiben, 20 minutes', 'Sprechen, 15 minutes'], tautan: 'simulasi/goethe-a1', tagar: ['GoetheZertifikat', 'LearnGerman', 'DeutschLernen'] },
+  { id: 'kamus', judul: 'A dictionary for three languages', teks: 'Look up a German, English or Japanese word and see its meaning in English, its forms, example sentences and pronunciation. More than a million entries.', baris: ['German', 'English', 'Japanese'], tautan: 'kamus', tagar: ['Dictionary', 'LearnGerman', 'LearnJapanese'] },
+  { id: 'langkah', judul: 'One lesson, ten steps', teks: 'A LUAJA lesson moves the way a private tutor would: first the scene, then the words and the grammar, then your own sentences. A quiz closes it and opens the next one.', baris: ['Goal', 'Scene', 'Reading', 'Vocabulary', 'Grammar', 'Guided practice', 'Pronunciation', 'On your own', 'Quiz', 'Recap'], tautan: '', tagar: ['LearnLanguages', 'OnlineLearning', 'LanguageLearning'] },
+  { id: 'latihan', judul: 'Practice sets with answers explained', teks: 'Section practice for Cambridge, TOEFL, IELTS, Goethe and JLPT: 15 to 20 questions per set, with an answer key, explanations and a predicted score.', baris: ['Cambridge', 'TOEFL and IELTS', 'Goethe-Zertifikat', 'JLPT'], tautan: 'latihan', tagar: ['IELTS', 'TOEFL', 'EnglishLearning'] },
+  { id: 'jalur', judul: 'Three languages, from zero to advanced', teks: 'Each path is built in order and published step by step, so you always know what comes next.', baris: ['German, A1 to C2', 'English, Beginner to Proficiency', 'Japanese, N5 to N1'], tautan: '', tagar: ['LearnGerman', 'LearnEnglish', 'LearnJapanese'] },
+];

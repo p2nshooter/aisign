@@ -1,0 +1,44 @@
+name: Promosi harian
+
+# Pemilik, 28 Des 2026: „tolong buatkan promosi2 nya yg siap kirim setiap hari, gunakan bahasa Inggris saja, autopost“.
+# Mengisi stok promosi (teks Inggris + kartu gambar) setiap situs di R2 aisign. Worker aisign yang mengirimnya, setiap 10 menit
+# menurut jadwal setiap kanal. Gratis: runner GitHub, Chrome bawaan runner, huruf OFL, R2 paket gratis.
+on:
+  schedule:
+    - cron: '37 21 * * *' # 04.37 WIB
+    - cron: '37 9 * * *'  # 16.37 WIB, cadangan bila yang pagi terlewat; hanya mengisi yang kurang
+  workflow_dispatch:
+    inputs:
+      situs:
+        description: Situs tertentu saja, dipisah koma (kosong = semua)
+        default: ''
+  push:
+    branches: [main]
+    paths: ['ops/promosi/**', 'ops/promosi.mjs', 'ops/r2.mjs', '.github/workflows/promosi.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promosi
+  cancel-in-progress: false
+
+jobs:
+  isi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
+      CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SITUS: ${{ inputs.situs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ops/promosi/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: ops/promosi
+      - run: node ops/promosi.mjs "$SITUS"
