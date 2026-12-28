@@ -93,6 +93,9 @@ export async function tukarPanjang(env, b, tok, f = fetch, now = Date.now()) {
 }
 export const simpanSambungan = (env, tok) => tulis(env.STORE, SIMPAN, tok);
 
+/** Tautan di keterangan Instagram tidak bisa ditekan: cukup nama situsnya, yang mudah diketik. */
+const situs = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return ''; } };
+
 /** Kirim satu konten: buat wadah gambar, tunggu siap, terbitkan. Keterangan paling panjang 2.200 karakter dan 30 tagar. */
 export async function kirim(env, b, kc, item, f = fetch, tunggu = tidur) {
   if (!/^https:\/\//.test(item.gambar || '')) throw new Galat('Instagram butuh gambar (https) — konten teks saja tidak bisa diposting ke Instagram.');
@@ -101,7 +104,7 @@ export async function kirim(env, b, kc, item, f = fetch, tunggu = tidur) {
   const H = host(at);
   const a = akunSitus(b, kc, tok.akun?.length ? tok.akun : await daftarAkun(at, f));
   if (!a) throw new Galat('Belum ada akun Instagram yang terjangkau token ini.');
-  const body = new URLSearchParams({ image_url: item.gambar, caption: susun(item, 2200, 5), access_token: at, ...(item.alt ? { alt_text: String(item.alt).slice(0, 1000) } : {}) });
+  const body = new URLSearchParams({ image_url: item.gambar, caption: susun({ ...item, tautan: situs(item.tautan) }, 2200, 5), access_token: at, ...(item.alt ? { alt_text: String(item.alt).slice(0, 1000) } : {}) });
   const wadah = await jawaban(await f(`${H}/${a.id}/media`, { method: 'POST', body }), 'wadah');
   await tungguSiap(async () => {
     const s = await jawaban(await f(`${H}/${wadah.id}?${new URLSearchParams({ fields: 'status_code,status', access_token: at })}`), 'status');

@@ -99,11 +99,19 @@ export async function sha256(teks) {
 }
 
 const bersihTagar = (tagar, maks) => (tagar ?? []).map((t) => String(t).replace(/^#/, '').split(/[^\p{L}\p{N}_]+/u).map((k, i, L) => (L.length > 1 ? k.charAt(0).toUpperCase() + k.slice(1) : k)).join('')).filter(Boolean).slice(0, maks).map((t) => `#${t}`);
-/** Teks dengan batas karakter; tautan dan tagar selalu utuh, kalimatnya yang dipotong. */
-export function susun({ teks = '', tautan = '', tagar = [] }, batas, maksTagar) {
-  const ekor = [tautan, bersihTagar(tagar, maksTagar).join(' ')].filter(Boolean).join('\n\n');
-  const ruang = batas - (ekor ? [...ekor].length + 2 : 0);
-  const badan = [...String(teks).trim()];
-  const potong = badan.length > ruang ? `${badan.slice(0, Math.max(0, ruang - 1)).join('').replace(/\s+\S*$/, '')}…` : badan.join('');
-  return [potong, ekor].filter(Boolean).join('\n\n');
+/**
+ * Teks dengan batas karakter; tautannya selalu utuh. Yang tidak muat memakai versi `pendek`, lalu tagarnya dikurangi (paling
+ * sedikit satu), dan baru sesudah itu kalimatnya dipotong.
+ */
+export function susun({ teks = '', pendek = '', tautan = '', tagar = [] }, batas, maksTagar) {
+  const penuh = String(teks).trim(), singkat = String(pendek || teks).trim();
+  const t = bersihTagar(tagar, maksTagar);
+  const ekorDari = (n) => [tautan, t.slice(0, n).join(' ')].filter(Boolean).join('\n\n');
+  const ruang = (n) => batas - (ekorDari(n) ? [...ekorDari(n)].length + 2 : 0);
+  let n = t.length;
+  let badan = penuh;
+  if ([...penuh].length > ruang(n)) { badan = singkat; while (n > 1 && [...badan].length > ruang(n)) n -= 1; }
+  const h = [...badan];
+  const potong = h.length > ruang(n) ? `${h.slice(0, Math.max(0, ruang(n) - 1)).join('').replace(/[,;:]?\s+\S*$/, '')}…` : badan;
+  return [potong, ekorDari(n)].filter(Boolean).join('\n\n');
 }

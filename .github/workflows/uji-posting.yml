@@ -1,0 +1,36 @@
+name: Uji posting
+
+# Pemilik, 28 Des 2026: „Coba aja dulu post“. Mengirim promosi berikutnya ke kanal yang disebut, sekali, dengan kode yang sama
+# seperti Worker. Hanya lewat tombol. Yang dicetak: status dan alamat posting yang terbuka untuk umum.
+on:
+  workflow_dispatch:
+    inputs:
+      kanal:
+        description: 'situs/kanal, boleh beberapa: axto-io/instagram luaja/instagram axto-io/ayrshare'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uji-posting
+  cancel-in-progress: false
+
+jobs:
+  kirim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
+      CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+      AYRSHARE_API_KEY: ${{ secrets.AYRSHARE_API_KEY }}
+      BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+      KANAL: ${{ inputs.kanal }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node ops/uji-posting.mjs "$KANAL"

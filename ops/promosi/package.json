@@ -1,0 +1,17 @@
+{
+  "name": "aisign-promosi",
+  "private": true,
+  "type": "module",
+  "description": "Kartu gambar promosi: huruf OFL dari Fontsource, dirender dengan Chrome yang sudah ada di runner.",
+  "dependencies": {
+    "@fontsource/cinzel": "6.0.0",
+    "@fontsource/cormorant-garamond": "6.0.1",
+    "@fontsource/fraunces": "6.0.2",
+    "@fontsource/ibm-plex-mono": "6.0.1",
+    "@fontsource/inter": "6.0.1",
+    "@fontsource/noto-sans-jp": "6.0.0",
+    "@fontsource/playfair-display": "6.0.1",
+    "@fontsource/plus-jakarta-sans": "6.0.1",
+    "playwright-core": "1.66.1"
+  }
+}
