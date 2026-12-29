@@ -168,3 +168,20 @@ test('Ayrshare: akun yang terputus dicatat dan tampil di portal; kanal yang semu
   await Ayrshare.kirim(env, MUSEUM, kc, item, jawab([], [{ status: 'success', platform: 'bluesky', postUrl: 'https://bsky.app/1' }]), null, now + 60_000);
   assert.equal((await Ayrshare.keadaan(env, MUSEUM, kc, now)).tujuan[0].putus, undefined);
 });
+
+test('Ayrshare: platform yang ditolak tidak diikutkan sehari, dan tanpa tujuan tidak ada permintaan yang memakan kuota', async () => {
+  const now = Date.parse('2026-12-29T10:00:00Z'), env = { AYRSHARE_API_KEY: 'k', STORE: toko() }, kc = { tujuan: ['bluesky', 'threads'] };
+  await env.STORE.put('private/ayrshare.json', JSON.stringify({ akun: [{ platform: 'bluesky', nama: '@a' }, { platform: 'threads', nama: '@b' }], batas: 20, terpakai: 0, bulan: '2026-12', cek: new Date(now).toISOString() }));
+  const dikirim = []; const jawab = (errors, postIds) => async (_u, o) => { dikirim.push(JSON.parse(o.body).platforms); return new Response(JSON.stringify({ id: 'x', errors, postIds }), { status: 200 }); };
+  await Ayrshare.kirim(env, MUSEUM, kc, item, jawab([{ platform: 'threads', message: 'Error posting to Threads.' }], [{ status: 'success', platform: 'bluesky', postUrl: 'https://bsky.app/1' }]), null, now);
+  await Ayrshare.kirim(env, MUSEUM, kc, item, jawab([], [{ status: 'success', platform: 'bluesky', postUrl: 'https://bsky.app/2' }]), null, now + 600_000);
+  assert.deepEqual(dikirim[1], ['bluesky']);
+  await Ayrshare.kirim(env, MUSEUM, kc, item, jawab([{ platform: 'bluesky', message: 'Max length of 300 characters exceeded for post.' }], []), null, now + 1_200_000).catch(() => {});
+  const n = dikirim.length;
+  await assert.rejects(Ayrshare.kirim(env, MUSEUM, kc, item, jawab([], []), null, now + 1_800_000), /dicoba lagi besok/);
+  assert.equal(dikirim.length, n);
+  await Ayrshare.kirim(env, MUSEUM, kc, item, jawab([], [{ status: 'success', platform: 'threads' }, { status: 'success', platform: 'bluesky' }]), null, now + 25 * 3_600_000);
+  assert.deepEqual(dikirim.at(-1), ['bluesky', 'threads']);
+  const c = JSON.parse(await (await env.STORE.get('private/ayrshare.json')).text());
+  assert.deepEqual(c.jeda, {});
+});
