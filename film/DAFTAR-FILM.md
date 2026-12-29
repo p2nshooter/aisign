@@ -1,12 +1,13 @@
 # Daftar film — AI SIGN (aisign.my.id)
 
-- Film publik: **18** (5 film panjang 8 menit ke atas), total 97 menit
+- Film publik: **19** (6 film panjang 8 menit ke atas), total 110 menit
 - Tayangan: 0 · pelanggan: 0
-- Diperbarui otomatis oleh mesin film: 2026-12-29 01:59 UTC
+- Diperbarui otomatis oleh mesin film: 2026-12-29 03:56 UTC
 
 | Tanggal | Judul | Panjang | Tayangan | Tautan |
 |---|---|---|---|---|
-| 2026-12-29 | The River Friends' Patience, Part 1: The River Friends' Patience: The Muddy Beginning | 0:00 | 0 | https://youtu.be/c8GPGRwDuFs |
+| 2026-12-29 | The River Friends' Patience, Part 1: The River Friends' Patience: The Muddy Beginning | 13:14 | 0 | https://youtu.be/c8GPGRwDuFs |
+| 2026-12-29 | The River Friends' Patience, Part 2: The River Friends' Patience: The Leafy Puzzle | 0:00 | 0 | https://youtu.be/ZlPucUe1CIs |
 | 2026-12-28 | Pip and Tala's Big Adventure, Part 4: Pip & Tala: Little Willow's Song | 14:02 | 5 | https://youtu.be/7Xl0oDUwxd8 |
 | 2026-12-28 | Pip and Tala's Big Adventure, Part 6: Pip and Tala's Big Adventure: The Grand Finale | 4:59 | 0 | https://youtu.be/Ly2Qwd3rvIc |
 | 2026-12-25 | Pip and Tala's Big Adventure, Part 2: Tala Finds Her Book | 12:51 | 0 | https://youtu.be/a7y5A_BqG4Q |
