@@ -6,12 +6,9 @@ name: Film engine
 # Kaggle's free GPU as the reserve. No database: R2 bucket aisign-film holds only checkpoints and a small job log. A stopped film continues the next run.
 on:
   schedule:
-    - cron: "15 2 * * *"
+    # pemilik, 29 Des 2026: „untuk engine website artikel dan youtube lain di kurangi saja, maximalkan untuk mediabahari“ → satu film sehari
     - cron: "15 5 * * *"
-    - cron: "15 8 * * *"
-    - cron: "20 12 * * *"
     - cron: "15 16 * * *"
-    - cron: "53 19 * * *"
   workflow_dispatch:
     inputs:
       films:
@@ -24,8 +21,8 @@ on:
         description: "private, unlisted or public"
         default: "public"
       episodes:
-        description: "Films allowed today (2 normally; more for a test)"
-        default: "2"
+        description: "Films allowed today (1 normally; more for a test)"
+        default: "1"
       minutes:
         description: "Minutes per film (empty = 10; 3 for a quick test)"
         default: ""
@@ -71,7 +68,7 @@ jobs:
       SCENES: ${{ inputs.scenes || '16' }}
       PRIVACY: ${{ inputs.privacy || 'public' }}
       YT_DAILY_UPLOADS: "6"
-      EPISODES_PER_DAY: ${{ inputs.episodes || '2' }}
+      EPISODES_PER_DAY: ${{ inputs.episodes || '1' }}
       MINUTES: ${{ inputs.minutes }}
       CLIPS: ${{ inputs.clips }}
     steps:

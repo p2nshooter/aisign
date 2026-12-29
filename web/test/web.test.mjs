@@ -62,6 +62,11 @@ test('router: beranda = login; portal & API butuh sesi; robots menutup situs; PO
   assert.equal(lintas.status, 403);
 });
 
+test('OAuth: izin yang diminta portal Media Bahari diteruskan ke situsnya', async () => {
+  const s = `mb-${'a1'.repeat(32)}`, r = await app.fetch(new Request(`https://aisign.my.id/oauth/facebook/callback?code=abc%2Fd&state=${s}`), { STORE: { get: async () => null } });
+  assert.equal(r.status, 302); assert.equal(r.headers.get('location'), `https://mediabahari.id/api/sosial/kembali/facebook?code=abc%2Fd&state=${s}`);
+});
+
 test('OAuth: kembali hanya ke situs pemilik; state palsu ditolak', async () => {
   assert.equal(kembaliSah('https://xaa.es/portal'), true);
   assert.equal(kembaliSah('https://axto.io/en/admin'), true);

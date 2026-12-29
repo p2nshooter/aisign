@@ -85,8 +85,9 @@ export const BISNIS = [
       { id: 'linkedin', platform: 'linkedin', akun: 'LinkedIn', nyala: true, jatah: 1, ...JAM },
       { id: 'facebook', platform: 'facebook', akun: 'Halaman Facebook', nyala: true, jatah: 1, ...JAM },
     ] },
-  { id: 'mediabahari', kode: 'MEDIABAHARI', nama: 'Media Bahari', repo: 'axtodev', situs: ['mediabahari.id'], ringkas: 'Portal berita Indonesia: 11 kanal berita, terbit setiap hari.', nyala: true, papan: 'Media Bahari',
+  { id: 'mediabahari', kode: 'MEDIABAHARI', nama: 'Media Bahari', repo: 'axtodev', situs: ['mediabahari.id'], ringkas: 'Portal berita Indonesia. Autopostnya diatur sendiri di portal redaksi mediabahari.id.', nyala: false, sendiri: true, papan: 'Media Bahari',
     // pemilik, 28 Des 2026: „Bisa ga buat mediabahari.id autopost ke <Halaman Media Bahari> Setiap beritanya“
+    // pemilik, 29 Des 2026: „Untuk mediabahari bikin control autopost sendiri aja … Jd ga usah numpang di aisign.“ → sendiri: true, tidak pernah dikirim dari sini
     umpan: 'https://mediabahari.id/feed.json', fb: '1515930731606160', ig: '@jurnalseru2an',
     kanal: [
       { id: 'facebook', platform: 'facebook', akun: 'Halaman Media Bahari', nyala: true, jatah: 48, mulai: '00:00', selesai: '23:59' },

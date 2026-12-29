@@ -60,7 +60,7 @@ export function cfgBawaan(b) {
 export function rapikan(b, v, dasar = cfgBawaan(b)) {
   const c = structuredClone(dasar);
   if (!v || typeof v !== 'object') return c;
-  if (typeof v.aktif === 'boolean') c.aktif = v.aktif;
+  if (typeof v.aktif === 'boolean') c.aktif = v.aktif && !b.sendiri; // situs yang memposting sendiri tidak bisa dinyalakan di sini
   for (const k of b.kanal) {
     const x = v.kanal?.[k.id] ?? {};
     const d = c.kanal[k.id];
