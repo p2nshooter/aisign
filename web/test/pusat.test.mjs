@@ -59,7 +59,7 @@ test('bawaan: autopost menyala hanya untuk situs yang dipromosikan; tanpa sambun
   const S = r2(); linkedinSiap(S);
   const nyala = [];
   for (const b of BISNIS) if ((await Pusat.bacaCfg({ STORE: S }, b)).aktif) nyala.push(b.id);
-  assert.deepEqual(nyala, ['axto-io', 'rubiy', 'luaja', 'axto-dev', 'xaa', 'mediabahari']);
+  assert.deepEqual(nyala, ['axto-io', 'rubiy', 'luaja', 'axto-dev', 'xaa']);
   const L = linkedin();
   const hasil = await Pusat.tick({ STORE: S, ...XAA }, L.f, JAM('15:00'));
   assert.ok(Object.values(hasil).every((v) => ['belum_siap', 'tanpa_konten'].includes(v)), JSON.stringify(hasil));
@@ -123,8 +123,9 @@ test('konten berikutnya: yang belum dipakai dulu, lalu yang paling lama; Instagr
 });
 
 test('situs berita: setiap berita di umpan diposting sekali ke Halamannya, terlama dulu, dengan hashtag dan kartu tautan', async () => {
-  const S = r2(); await mati(S, ['mediabahari']);
-  await Pusat.simpanCfg({ STORE: S }, 'mediabahari', { kanal: { instagram: { aktif: false }, threads: { aktif: false } } });
+  const S = r2(), MB = bisnisDari('mediabahari'); assert.equal((await Pusat.simpanCfg({ STORE: S }, 'mediabahari', { aktif: true })).aktif, false); // memposting sendiri: tidak bisa dinyalakan di sini
+  MB.sendiri = false; await mati(S, ['mediabahari']);
+  await Pusat.simpanCfg({ STORE: S }, 'mediabahari', { aktif: true, kanal: { instagram: { aktif: false }, threads: { aktif: false } } });
   set(S, 'private/oauth/facebook.json', { halaman: [{ id: '9', nama: 'Lain', token: 't9' }, { id: '1515930731606160', nama: 'Media Bahari', token: 'th' }] });
   const b = (n, jam, tags) => ({ id: `https://mediabahari.id/berita/kabar-${n}`, url: `https://mediabahari.id/berita/kabar-${n}`, title: `Kabar ${n}`, summary: `Ringkasan ${n}.`, image: `https://mediabahari.id/media/${n}.jpg`, date_published: jam, tags });
   let umpan = [b(2, '2026-12-28T09:00:00+07:00', ['Layanan Publik', 'harga bbm']), b(1, '2026-12-28T08:00:00+07:00', []), b(0, '2026-12-20T08:00:00+07:00', [])];
@@ -145,6 +146,7 @@ test('situs berita: setiap berita di umpan diposting sekali ke Halamannya, terla
   assert.equal(kirim[1][1].get('message'), 'Kabar 2\n\nRingkasan 2.\n\n#LayananPublik #HargaBbm #MediaBahari');
   umpan = [b(3, '2026-12-28T13:05:00+07:00', ['Bahari']), ...umpan];
   assert.deepEqual(await Pusat.tick(env, f, JAM('13:10')), { 'mediabahari/facebook': 'terbit' }); // berita baru langsung di putaran berikutnya
+  MB.sendiri = true;
 });
 
 test('satu putaran cron memposting paling banyak dua kanal; sisanya di putaran berikutnya', async () => {

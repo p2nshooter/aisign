@@ -158,6 +158,8 @@ async function oauthMulai(env, p, url) {
 }
 
 async function oauthCallback(env, p, url, fetchImpl = fetch) {
+  // Media Bahari memposting sendiri (pemilik, 29 Des 2026); aplikasi Facebook, Threads, dan LinkedIn-nya memakai alamat kembali yang sama, jadi jawabannya diteruskan
+  if (/^mb-[0-9a-f]{64}$/.test(url.searchParams.get('state') ?? '')) return Response.redirect(`https://mediabahari.id/api/sosial/kembali/${p}${url.search}`, 302);
   const P = PENYEDIA[p];
   const [isi, sig] = String(url.searchParams.get('state') ?? '').split('.');
   if (!isi || sig !== (await hmac(await kunciState(env), isi))) return html(halamanPesan('Tautan izin tidak sah atau kedaluwarsa.'));
